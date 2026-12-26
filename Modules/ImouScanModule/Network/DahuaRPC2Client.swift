@@ -220,7 +220,9 @@ final class DahuaRPC2Client {
     }
 
     func getChannelTitles(rpc: RPC2Session) async -> [ChannelInfo] {
-        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        guard let url = try? safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2") else {
+            return [ChannelInfo(id: 0, name: "Camera 1", showName: true, resolution: "1920x1080", fps: 25, bitrate: 2048)]
+        }
         let body: [String: Any] = [
             "method": "configManager.getConfig",
             "params": ["name": "ChannelTitle"],
