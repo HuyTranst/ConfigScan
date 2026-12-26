@@ -40,8 +40,19 @@ final class DahuaRPC2Client {
         return digest.map { String(format: "%02X", $0) }.joined()
     }
 
+    private func safeURL(ip: String, port: Int, path: String) throws -> URL {
+        let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\0", with: "")
+        let safePort = port > 0 ? port : 80
+        guard !cleanIP.isEmpty,
+              let url = URL(string: "http://\(cleanIP):\(safePort)\(path)") else {
+            throw NSError(domain: "RPC2", code: -1000, userInfo: [NSLocalizedDescriptionKey: "Địa chỉ IP hoặc cổng không hợp lệ."])
+        }
+        return url
+    }
+
     func login(ip: String, port: Int = 80, username: String = "admin", password: String) async throws -> RPC2Session {
-        let url = URL(string: "http://\(ip):\(port)/RPC2_Login")!
+        let url = try safeURL(ip: ip, port: port, path: "/RPC2_Login")
 
         // Bước 1: Yêu cầu challenge (realm + random)
         let step1Body: [String: Any] = [
@@ -95,7 +106,7 @@ final class DahuaRPC2Client {
     }
 
     func modifyPassword(rpc: RPC2Session, oldPassword: String, newPassword: String) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "userManager.modifyPassword",
             "params": [
@@ -121,7 +132,7 @@ final class DahuaRPC2Client {
         }
         let timeStr = formatter.string(from: date)
 
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
 
         if enableNTPPlus7 {
             // 1. Đặt múi giờ UTC+07:00 (Index 20 trên chuẩn Dahua/Imou: Bangkok, Hanoi, Jakarta)
@@ -171,7 +182,7 @@ final class DahuaRPC2Client {
     }
 
     func reboot(rpc: RPC2Session) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "magicBox.reboot",
             "params": NSNull(),
@@ -185,7 +196,7 @@ final class DahuaRPC2Client {
     }
 
     func resetSystem(rpc: RPC2Session) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "magicBox.resetSystem",
             "params": ["type": "All"],
@@ -209,7 +220,7 @@ final class DahuaRPC2Client {
     }
 
     func getChannelTitles(rpc: RPC2Session) async -> [ChannelInfo] {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "configManager.getConfig",
             "params": ["name": "ChannelTitle"],
@@ -229,7 +240,7 @@ final class DahuaRPC2Client {
     }
 
     func setChannelTitle(rpc: RPC2Session, channelIndex: Int, name: String) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "configManager.setConfig",
             "params": [
@@ -249,7 +260,7 @@ final class DahuaRPC2Client {
     }
 
     func setNightVision(rpc: RPC2Session, mode: NightVisionMode) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "configManager.setConfig",
             "params": [
@@ -268,7 +279,7 @@ final class DahuaRPC2Client {
     }
 
     func setPrivateTCP(rpc: RPC2Session, enabled: Bool) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
             "method": "configManager.setConfig",
             "params": [
@@ -285,7 +296,7 @@ final class DahuaRPC2Client {
     }
 
     func uploadFirmware(rpc: RPC2Session, fileData: Data) async throws {
-        let url = URL(string: "http://\(rpc.ip):\(rpc.port)/RPC2_Upload?session=\(rpc.sessionId)")!
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2_Upload?session=\(rpc.sessionId)")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")

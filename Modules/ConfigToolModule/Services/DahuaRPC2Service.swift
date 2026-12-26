@@ -38,12 +38,21 @@ final class DahuaRPC2Service {
         return requestId
     }
 
+    private func makeRPCURL(ip: String, port: Int, path: String) throws -> URL {
+        let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\0", with: "")
+        let safePort = port > 0 ? port : 80
+        guard !cleanIP.isEmpty,
+              let url = URL(string: "http://\(cleanIP):\(safePort)\(path)") else {
+            throw RPC2Error.invalidURL
+        }
+        return url
+    }
+
     // MARK: - Đăng nhập RPC2 Challenge-Response
 
     func login(ip: String, port: Int = 80, username: String, password: String) async throws -> String {
-        guard let url = URL(string: "http://\(ip):\(port)/RPC2_Login") else {
-            throw RPC2Error.invalidURL
-        }
+        let url = try makeRPCURL(ip: ip, port: port, path: "/RPC2_Login")
 
         // Bước 1: Lấy random & realm
         let step1Body: [String: Any] = [
@@ -105,9 +114,7 @@ final class DahuaRPC2Service {
     }
 
     func callRPC(ip: String, port: Int = 80, sessionId: String, method: String, params: [String: Any] = [:]) async throws -> [String: Any] {
-        guard let url = URL(string: "http://\(ip):\(port)/RPC2") else {
-            throw RPC2Error.invalidURL
-        }
+        let url = try makeRPCURL(ip: ip, port: port, path: "/RPC2")
         let body: [String: Any] = [
             "method": method,
             "params": params,
@@ -134,14 +141,27 @@ final class DahuaRPC2Service {
         gateway: String,
         dhcp: Bool
     ) async throws {
-        let table: [String: Any] = [
-            "eth0": [
-                "IPAddress": newIP,
-                "SubnetMask": subnetMask,
-                "DefaultGateway": gateway,
-                "DhcpEnable": dhcp
-            ]
-        ]
+        // Tham khảo DoLynk-Care: đọc cấu hình Network hiện tại trước để giữ nguyên các trường như PhysicalAddress/DnsServers
+        var table: [String: Any] = [:]
+        if let getResp = try? await callRPC(
+            ip: ip,
+            port: port,
+            sessionId: sessionId,
+            method: "configManager.getConfig",
+            params: ["name": "Network"]
+        ),
+           let params = getResp["params"] as? [String: Any],
+           let existingTable = params["table"] as? [String: Any] {
+            table = existingTable
+        }
+
+        var eth0 = (table["eth0"] as? [String: Any]) ?? [:]
+        eth0["IPAddress"] = newIP
+        eth0["SubnetMask"] = subnetMask
+        eth0["DefaultGateway"] = gateway
+        eth0["DhcpEnable"] = dhcp
+        table["eth0"] = eth0
+
         _ = try await callRPC(
             ip: ip,
             port: port,
@@ -149,6 +169,46 @@ final class DahuaRPC2Service {
             method: "configManager.setConfig",
             params: ["name": "Network", "table": table]
         )
+    }
+
+    func fetchTimeAndNTPConfig(ip: String, port: Int = 80, sessionId: String) async throws -> (currentTime: String, ntpEnabled: Bool, ntpServer: String, ntpPort: Int, timeZoneIndex: Int) {
+        var currentTime = "Không đọc được"
+        if let timeResp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "global.getCurrentTime"),
+           let params = timeResp["params"] as? [String: Any],
+           let t = params["time"] as? String {
+            currentTime = t
+        } else if let timeResp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "global.getCurrentTime"),
+                  let t = timeResp["result"] as? String {
+            currentTime = t
+        }
+
+        var ntpEnabled = false
+        var ntpServer = "time.windows.com"
+        var ntpPort = 123
+        var timeZoneIndex = 12
+
+        if let ntpResp = try? await callRPC(
+            ip: ip,
+            port: port,
+            sessionId: sessionId,
+            method: "configManager.getConfig",
+            params: ["name": "NTP"]
+        ),
+           let params = ntpResp["params"] as? [String: Any],
+           let table = params["table"] as? [String: Any] {
+            ntpEnabled = (table["Enable"] as? Bool) ?? false
+            if let addr = table["Address"] as? String, !addr.isEmpty {
+                ntpServer = addr
+            }
+            if let p = table["Port"] as? Int, p > 0 {
+                ntpPort = p
+            }
+            if let tz = table["TimeZone"] as? Int {
+                timeZoneIndex = tz
+            }
+        }
+
+        return (currentTime, ntpEnabled, ntpServer, ntpPort, timeZoneIndex)
     }
 
     func syncTime(ip: String, port: Int = 80, sessionId: String, date: Date = Date()) async throws {
@@ -303,7 +363,7 @@ final class DahuaRPC2Service {
 
     /// Lấy ảnh snapshot trực tiếp để xem trước (Live Preview) qua HTTP Digest / Basic
     func fetchSnapshot(ip: String, port: Int = 80, username: String, password: String, channel: Int = 1) async -> Data? {
-        guard let url = URL(string: "http://\(ip):\(port)/cgi-bin/snapshot.cgi?channel=\(channel)") else {
+        guard let url = try? makeRPCURL(ip: ip, port: port, path: "/cgi-bin/snapshot.cgi?channel=\(channel)") else {
             return nil
         }
         let delegate = DigestAuthDelegate(username: username, password: password)

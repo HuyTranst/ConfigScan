@@ -349,15 +349,20 @@ final class DHDiscoverService: ObservableObject {
         let deviceClass = (dev["DeviceClass"] as? String) ?? "IPC"
         let vendor = (dev["Vendor"] as? String) ?? ""
         let version = (dev["Version"] as? String) ?? ""
-        let httpPort = (dev["HttpPort"] as? Int) ?? 80
-        let tcpPort = (dev["Port"] as? Int) ?? 37777
+        let rawHttpPort = (dev["HttpPort"] as? Int) ?? Int((dev["HttpPort"] as? String) ?? "") ?? 80
+        let httpPort = rawHttpPort > 0 ? rawHttpPort : 80
+        let rawTcpPort = (dev["Port"] as? Int) ?? Int((dev["Port"] as? String) ?? "") ?? 37777
+        let tcpPort = rawTcpPort > 0 ? rawTcpPort : 37777
 
         let initVal = (dev["Init"] as? Int) ?? 0
         // Fix bitmask Init chuẩn Dahua/Imou: > 1 hoặc bit 1 set (initVal & 2 != 0) là ĐÃ KÍCH HOẠT
         let isInit = (initVal > 1) || (initVal & 2 != 0)
 
         let ipv4Obj = dev["IPv4Address"] as? [String: Any]
-        let ip = (ipv4Obj?["IPAddress"] as? String) ?? senderIp
+        let rawIp = ((ipv4Obj?["IPAddress"] as? String) ?? senderIp)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\0", with: "")
+        let ip = rawIp.isEmpty ? senderIp.trimmingCharacters(in: .whitespacesAndNewlines) : rawIp
         let subnetMask = (ipv4Obj?["SubnetMask"] as? String) ?? "255.255.255.0"
         let gateway = (ipv4Obj?["DefaultGateway"] as? String) ?? "\(localSubnet.prefix).1"
         let dhcp = (ipv4Obj?["DhcpEnable"] as? Bool) ?? false

@@ -76,15 +76,20 @@ final class DHIPScannerService: ObservableObject {
         let machineName = (dev["MachineName"] as? String) ?? (deviceType.isEmpty ? "Camera" : deviceType)
         let vendor = (dev["Vendor"] as? String) ?? ""
         let version = (dev["Version"] as? String) ?? ""
-        let tcpPort = (dev["Port"] as? Int) ?? 37777
-        let httpPort = (dev["HttpPort"] as? Int) ?? 80
+        let rawTcpPort = (dev["Port"] as? Int) ?? Int((dev["Port"] as? String) ?? "") ?? 37777
+        let tcpPort = rawTcpPort > 0 ? rawTcpPort : 37777
+        let rawHttpPort = (dev["HttpPort"] as? Int) ?? Int((dev["HttpPort"] as? String) ?? "") ?? 80
+        let httpPort = rawHttpPort > 0 ? rawHttpPort : 80
 
         // Bitmask Init: 0 hoặc 1 là chưa kích hoạt; > 1 hoặc bit 1 (initVal & 2 != 0) là ĐÃ KÍCH HOẠT
         let initVal = (dev["Init"] as? Int) ?? 0
         let isInit = (initVal > 1) || ((initVal & 2) != 0)
 
         let ipv4Obj = dev["IPv4Address"] as? [String: Any]
-        let ip = (ipv4Obj?["IPAddress"] as? String) ?? senderIp
+        let rawIp = ((ipv4Obj?["IPAddress"] as? String) ?? senderIp)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\0", with: "")
+        let ip = rawIp.isEmpty ? senderIp.trimmingCharacters(in: .whitespacesAndNewlines) : rawIp
         let subnetMask = (ipv4Obj?["SubnetMask"] as? String) ?? "255.255.255.0"
         let gateway = (ipv4Obj?["DefaultGateway"] as? String) ?? ""
         let dhcpEnabled = (ipv4Obj?["DhcpEnable"] as? Bool) ?? false
@@ -377,22 +382,37 @@ final class DHIPScannerService: ObservableObject {
         username: String,
         password: String
     ) async -> Bool {
-        let jsonDict: [String: Any] = [
+        let ipv4: [String: Any] = [
+            "IPAddress": newIP,
+            "SubnetMask": subnetMask,
+            "DefaultGateway": gateway,
+            "DhcpEnable": dhcp
+        ]
+        // Biến thể 1: DHDiscover.ipModify (chuẩn Dahua ConfigTool)
+        let dict1: [String: Any] = [
             "method": "DHDiscover.ipModify",
             "params": [
                 "mac": device.mac,
                 "userName": username,
                 "password": password,
-                "IPv4Address": [
-                    "IPAddress": newIP,
-                    "SubnetMask": subnetMask,
-                    "DefaultGateway": gateway,
-                    "DhcpEnable": dhcp
-                ]
+                "IPv4Address": ipv4
             ]
         ]
-        let packet = wrapDhipPacket(jsonDict: jsonDict)
-        return await sendDhipCommandAndWaitAck(packet: packet, targetIp: device.ip)
+        if await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: dict1), targetIp: device.ip) {
+            return true
+        }
+
+        // Biến thể 2: DHDiscover.modifyIP với key "pwd" (chuẩn firmware mới / Imou)
+        let dict2: [String: Any] = [
+            "method": "DHDiscover.modifyIP",
+            "params": [
+                "mac": device.mac,
+                "userName": username,
+                "pwd": password,
+                "IPv4Address": ipv4
+            ]
+        ]
+        return await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: dict2), targetIp: device.ip)
     }
 
     /// Kích hoạt thiết bị chưa khởi tạo qua DHIP
@@ -435,7 +455,7 @@ final class DHIPScannerService: ObservableObject {
                 var broadcast: Int32 = 1
                 setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size))
 
-                var timeout = timeval(tv_sec: 3, tv_usec: 0)
+                var timeout = timeval(tv_sec: 0, tv_usec: 400_000)
                 setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
                 // Gửi cả unicast lẫn broadcast để hỗ trợ camera khác subnet
@@ -443,21 +463,24 @@ final class DHIPScannerService: ObservableObject {
                 self.sendUDP(sock: sock, packet: packet, ip: "255.255.255.255", port: self.dhipPort)
 
                 var buffer = [UInt8](repeating: 0, count: 4096)
-                var senderAddr = sockaddr_in()
-                var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-                let received = withUnsafeMutablePointer(to: &senderAddr) {
-                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                        recvfrom(sock, &buffer, buffer.count, 0, $0, &addrLen)
+                let deadline = CFAbsoluteTimeGetCurrent() + 2.5
+                while CFAbsoluteTimeGetCurrent() < deadline {
+                    var senderAddr = sockaddr_in()
+                    var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+                    let received = withUnsafeMutablePointer(to: &senderAddr) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            recvfrom(sock, &buffer, buffer.count, 0, $0, &addrLen)
+                        }
                     }
-                }
-                if received > 32 {
-                    let data = Data(bytes: buffer, count: received)
-                    if let firstBrace = data.firstIndex(of: 0x7B),
-                       let lastBrace = data.lastIndex(of: 0x7D),
-                       let obj = try? JSONSerialization.jsonObject(with: data.subdata(in: firstBrace..<(lastBrace + 1))) as? [String: Any] {
-                        let result = (obj["result"] as? Bool) ?? true
-                        continuation.resume(returning: result)
-                        return
+                    if received > 32 {
+                        let data = Data(bytes: buffer, count: received)
+                        if let firstBrace = data.firstIndex(of: 0x7B),
+                           let lastBrace = data.lastIndex(of: 0x7D),
+                           let obj = try? JSONSerialization.jsonObject(with: data.subdata(in: firstBrace..<(lastBrace + 1))) as? [String: Any],
+                           let result = obj["result"] as? Bool {
+                            continuation.resume(returning: result)
+                            return
+                        }
                     }
                 }
                 continuation.resume(returning: false)
