@@ -1,0 +1,78 @@
+name: ConfigScan
+options:
+  bundleIdPrefix: com.huytranst
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_BITCODE: "NO"
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "NO"
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  ConfigToolModule:
+    type: framework
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Modules/ConfigToolModule
+        excludes:
+          - "**/*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huytranst.configscan.configtool
+        PRODUCT_NAME: ConfigToolModule
+        MACH_O_TYPE: staticlib
+        GENERATE_INFOPLIST_FILE: "YES"
+        DEFINES_MODULE: "YES"
+        SKIP_INSTALL: "YES"
+
+  ImouScanModule:
+    type: framework
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Modules/ImouScanModule
+        excludes:
+          - "**/*.md"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huytranst.configscan.imouscan
+        PRODUCT_NAME: ImouScanModule
+        MACH_O_TYPE: staticlib
+        GENERATE_INFOPLIST_FILE: "YES"
+        DEFINES_MODULE: "YES"
+        SKIP_INSTALL: "YES"
+
+  ConfigScan:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ConfigScan
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - target: ConfigToolModule
+        embed: false
+      - target: ImouScanModule
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huytranst.configscan
+        PRODUCT_NAME: ConfigScan
+        GENERATE_INFOPLIST_FILE: "NO"
+        INFOPLIST_FILE: ConfigScan/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ConfigScan/ConfigScan.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: "NO"

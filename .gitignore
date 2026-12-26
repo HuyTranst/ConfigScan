@@ -1,0 +1,9 @@
+# Xcode & Build
+*.xcodeproj/
+!*.xcodeproj/project.pbxproj
+build/
+DerivedData/
+*.ipa
+*.xcarchive
+.DS_Store
+xcuserdata/
