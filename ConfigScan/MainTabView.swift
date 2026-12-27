@@ -67,5 +67,6 @@ struct MainTabView: View {
                 .tag(MainTab.settings)
         }
         .tint(Color(red: 41/255, green: 91/255, blue: 255/255))
+        .scrollDismissesKeyboard(.interactively)
     }
 }
