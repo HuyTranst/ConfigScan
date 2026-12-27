@@ -633,3 +633,174 @@ struct DeviceQRCodeView: View {
         return nil
     }
 }
+
+// MARK: - 6. Đổi Port thiết bị (37777 / HTTP / RTSP)
+
+struct DevicePortConfigView: View {
+    let device: LANDevice
+    let password: String
+    let rpc: RPC2Session?
+
+    @State private var tcpPortText: String = "37777"
+    @State private var httpPortText: String = "80"
+    @State private var rtspPortText: String = "554"
+    @State private var isLoading: Bool = false
+    @State private var isSaving: Bool = false
+    @State private var statusMsg: String?
+    @State private var errorMsg: String?
+
+    var body: some View {
+        Form {
+            Section("Thiết bị") {
+                HStack {
+                    Text(device.displayName)
+                        .font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Text(device.ip)
+                        .font(.system(size: 13, design: .monospaced))
+                        .foregroundColor(ImouTheme.primaryBlue)
+                }
+            }
+
+            Section {
+                HStack {
+                    Text("Cổng TCP (mặc định 37777)")
+                    Spacer()
+                    TextField("37777", text: $tcpPortText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                }
+                HStack {
+                    Text("Cổng HTTP (mặc định 80)")
+                    Spacer()
+                    TextField("80", text: $httpPortText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                }
+                HStack {
+                    Text("Cổng RTSP (mặc định 554)")
+                    Spacer()
+                    TextField("554", text: $rtspPortText)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                }
+            } header: {
+                Text("Cấu hình Port")
+            } footer: {
+                Text("Hệ thống sẽ tự động thử lần lượt 3 phương pháp: HTTP RPC2 -> HTTP CGI -> DHIP UDP 37810.")
+            }
+
+            if let statusMsg {
+                Section {
+                    Text(statusMsg)
+                        .font(.system(size: 13))
+                        .foregroundColor(ImouTheme.successGreen)
+                }
+            }
+            if let errorMsg {
+                Section {
+                    Text(errorMsg)
+                        .font(.system(size: 13))
+                        .foregroundColor(ImouTheme.c30Error)
+                }
+            }
+
+            Section {
+                Button {
+                    savePorts()
+                } label: {
+                    HStack {
+                        Spacer()
+                        if isSaving { ProgressView() }
+                        Text(isSaving ? "Đang đổi Port…" : "Lưu & Đổi Port")
+                            .font(.system(size: 15, weight: .bold))
+                        Spacer()
+                    }
+                }
+                .disabled(isSaving || isLoading)
+            }
+        }
+        .navigationTitle("Đổi Port (37777)")
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button("Load") { loadPorts() }
+                    .disabled(isLoading || isSaving)
+            }
+        }
+        .onAppear {
+            tcpPortText = "\(device.tcpPort > 0 ? device.tcpPort : 37777)"
+            httpPortText = "\(device.httpPort > 0 ? device.httpPort : 80)"
+            rtspPortText = "554"
+            loadPorts()
+        }
+    }
+
+    private func loadPorts() {
+        guard let rpc else { return }
+        isLoading = true
+        Task {
+            let cfg = await DahuaRPC2Client.shared.getPortConfig(rpc: rpc)
+            await MainActor.run {
+                self.tcpPortText = "\(cfg.tcpPort)"
+                self.httpPortText = "\(cfg.httpPort)"
+                self.rtspPortText = "\(cfg.rtspPort)"
+                self.isLoading = false
+            }
+        }
+    }
+
+    private func savePorts() {
+        guard let tcp = Int(tcpPortText), (1...65535).contains(tcp),
+              let http = Int(httpPortText), (1...65535).contains(http),
+              let rtsp = Int(rtspPortText), (1...65535).contains(rtsp) else {
+            errorMsg = "Giá trị Port phải nằm trong khoảng 1 – 65535."
+            return
+        }
+
+        isSaving = true
+        statusMsg = nil
+        errorMsg = nil
+
+        Task {
+            // PP1 & PP2: HTTP RPC2 -> HTTP CGI
+            if let activeRpc = rpc ?? (try? await DahuaRPC2Client.shared.login(ip: device.ip, port: device.httpPort, password: password)) {
+                do {
+                    let methodUsed = try await DahuaRPC2Client.shared.setPortConfig(
+                        rpc: activeRpc,
+                        password: password,
+                        tcpPort: tcp,
+                        httpPort: http,
+                        rtspPort: rtsp
+                    )
+                    await MainActor.run {
+                        self.isSaving = false
+                        self.statusMsg = "Đổi Port thành công (\(methodUsed)). TCP=\(tcp), HTTP=\(http), RTSP=\(rtsp)."
+                    }
+                    return
+                } catch {
+                    // Tiếp tục thử PP3 qua DHIP
+                }
+            }
+
+            // PP3: DHIP UDP 37810 (DHDiscover.setConfig)
+            let (ok, msg) = await DHDiscoverService.modifyDevicePortViaDHIP(
+                device: device,
+                password: password,
+                tcpPort: tcp,
+                httpPort: http,
+                rtspPort: rtsp
+            )
+            await MainActor.run {
+                self.isSaving = false
+                if ok {
+                    self.statusMsg = "Đổi Port thành công (PP3: DHIP 37810). TCP=\(tcp), HTTP=\(http), RTSP=\(rtsp)."
+                } else {
+                    self.errorMsg = msg ?? "Không thể đổi Port qua RPC2, CGI và DHIP."
+                }
+            }
+        }
+    }
+}

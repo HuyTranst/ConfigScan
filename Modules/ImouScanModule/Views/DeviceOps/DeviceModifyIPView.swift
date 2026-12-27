@@ -157,8 +157,9 @@ struct DeviceModifyIPView: View {
                         gateway: gateway,
                         dhcp: dhcpEnabled
                     )
+                    var methodTag = ok ? (msg ?? "DHIP") : ""
 
-                    // Fallback qua HTTP RPC2 nếu DHIP UDP 37810 không phản hồi
+                    // Fallback qua HTTP RPC2 nếu cả 3 phương pháp DHIP chưa phản hồi
                     if !ok {
                         if let rpc = try? await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password) {
                             do {
@@ -170,7 +171,7 @@ struct DeviceModifyIPView: View {
                                     dhcp: dhcpEnabled
                                 )
                                 ok = true
-                                msg = nil
+                                methodTag = "PP4: HTTP RPC2"
                             } catch {
                                 lastError = error.localizedDescription
                             }
@@ -183,7 +184,7 @@ struct DeviceModifyIPView: View {
                         if ok {
                             success = true
                             await MainActor.run {
-                                batchItems[idx].state = .success("Đã bật DHCP (lần \(attempt))")
+                                batchItems[idx].state = .success("Đã bật DHCP (\(methodTag))")
                             }
                             break
                         }
@@ -193,8 +194,9 @@ struct DeviceModifyIPView: View {
                         let verified = await DHDiscoverService.verifyDeviceIP(mac: dev.mac, expectedIP: targetIP)
                         if verified {
                             success = true
+                            let tag = methodTag.isEmpty ? "lần \(attempt)" : methodTag
                             await MainActor.run {
-                                batchItems[idx].state = .success("IP mới: \(targetIP) (đã xác nhận lần \(attempt))")
+                                batchItems[idx].state = .success("IP mới: \(targetIP) (\(tag))")
                             }
                             break
                         }

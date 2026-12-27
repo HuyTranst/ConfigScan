@@ -187,9 +187,9 @@ final class DHDiscoverService: ObservableObject {
                 targetIP: device.ip,
                 username: "admin",
                 password: password,
-                ipv4: ipv4
+                deviceConfig: ["IPv4Address": ipv4]
             )
-            if setCfgRes.0 { return setCfgRes }
+            if setCfgRes.0 { return (true, "PP1: DHDiscover.setConfig") }
 
             // Ưu tiên 2: DHDiscover.ipModify
             let payload1: [String: Any] = [
@@ -202,7 +202,7 @@ final class DHDiscoverService: ObservableObject {
                 ]
             ]
             let res1 = sendDhipCommandAndWaitReply(payload: payload1, targetIP: device.ip, timeoutSec: 1.8)
-            if res1.0 { return res1 }
+            if res1.0 { return (true, "PP2: DHDiscover.ipModify") }
 
             // Ưu tiên 3: DHDiscover.modifyIP với key "pwd"
             let payload2: [String: Any] = [
@@ -215,7 +215,7 @@ final class DHDiscoverService: ObservableObject {
                 ]
             ]
             let res2 = sendDhipCommandAndWaitReply(payload: payload2, targetIP: device.ip, timeoutSec: 1.8)
-            if res2.0 { return res2 }
+            if res2.0 { return (true, "PP3: DHDiscover.modifyIP") }
 
             // Ưu tiên trả lỗi cụ thể từ thiết bị (ví dụ sai mật khẩu)
             if let m0 = setCfgRes.1, !m0.contains("Hết thời gian") { return setCfgRes }
@@ -224,13 +224,37 @@ final class DHDiscoverService: ObservableObject {
         }.value
     }
 
-    /// Cơ chế đổi IP 2 bước chuẩn hãng Dahua/Imou (`DHDiscover.setConfig` qua Multicast 239.255.255.251 + Unicast)
+    /// Đổi Port thiết bị qua DHIP UDP 37810 (`DHDiscover.setConfig`)
+    static func modifyDevicePortViaDHIP(
+        device: LANDevice,
+        password: String,
+        tcpPort: Int,
+        httpPort: Int,
+        rtspPort: Int
+    ) async -> (Bool, String?) {
+        await Task.detached(priority: .userInitiated) {
+            let cfg: [String: Any] = [
+                "Port": tcpPort,
+                "HttpPort": httpPort,
+                "RtspPort": rtspPort
+            ]
+            return sendSetConfigTwoStep(
+                mac: device.mac,
+                targetIP: device.ip,
+                username: "admin",
+                password: password,
+                deviceConfig: cfg
+            )
+        }.value
+    }
+
+    /// Cơ chế đổi cấu hình 2 bước chuẩn hãng Dahua/Imou (`DHDiscover.setConfig` qua Multicast 239.255.255.251 + Unicast)
     nonisolated private static func sendSetConfigTwoStep(
         mac: String,
         targetIP: String,
         username: String,
         password: String,
-        ipv4: [String: Any]
+        deviceConfig: [String: Any]
     ) -> (Bool, String?) {
         let step1Payload: [String: Any] = [
             "method": "DHDiscover.setConfig",
@@ -238,9 +262,7 @@ final class DHDiscoverService: ObservableObject {
                 "mac": mac,
                 "userName": username,
                 "password": "",
-                "deviceConfig": [
-                    "IPv4Address": ipv4
-                ]
+                "deviceConfig": deviceConfig
             ]
         ]
         guard let step1Json = sendDhipRawAndWaitJson(payload: step1Payload, targetIP: targetIP, timeoutSec: 2.0) else {
@@ -277,9 +299,7 @@ final class DHDiscoverService: ObservableObject {
                 "userName": username,
                 "password": hashedPassword,
                 "authorityType": authorityType,
-                "deviceConfig": [
-                    "IPv4Address": ipv4
-                ]
+                "deviceConfig": deviceConfig
             ]
         ]
         return sendDhipCommandAndWaitReply(payload: step2Payload, targetIP: targetIP, timeoutSec: 2.2)

@@ -26,6 +26,7 @@ struct DeviceDetailView: View {
         case autoMaintain
         case recordRule
         case qrCode
+        case portConfig
 
         var id: String {
             switch self {
@@ -39,6 +40,7 @@ struct DeviceDetailView: View {
             case .autoMaintain: return "maintain"
             case .recordRule: return "record"
             case .qrCode: return "qr"
+            case .portConfig: return "port"
             }
         }
     }
@@ -115,6 +117,7 @@ struct DeviceDetailView: View {
                 }
 
                 Section("Cấu hình nâng cao & Lưu trữ") {
+                    Button("Đổi Port thiết bị (37777 / HTTP / RTSP)") { activeSubRoute = .portConfig }
                     Button("Tin nhắn thông báo, Chuyển động & WDR") { activeSubRoute = .cameraFeatures }
                     Button("Quy tắc lưu trữ ghi hình (Lịch / 24/7 / AOR)") { activeSubRoute = .recordRule }
                     Button("Format thẻ nhớ") { activeSubRoute = .storageFormat }
@@ -245,6 +248,8 @@ struct DeviceDetailView: View {
             RecordRuleView(rpc: rpcSession)
         case .qrCode:
             DeviceQRCodeView(device: device)
+        case .portConfig:
+            DevicePortConfigView(device: device, password: password, rpc: rpcSession)
         case .none:
             EmptyView()
         }

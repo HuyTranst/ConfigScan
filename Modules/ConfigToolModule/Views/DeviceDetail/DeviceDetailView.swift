@@ -73,6 +73,7 @@ struct DeviceDetailView: View {
             case .ping: PingToolView(initialHost: currentDevice.ip)
             case .speedTest: NetworkSpeedTestView(devices: [currentDevice])
             case .restore: FactoryResetView(targetDevices: [currentDevice])
+            case .portConfig: PortConfigView(targetDevices: [currentDevice])
             default: EmptyView()
             }
         }
@@ -259,6 +260,7 @@ struct DeviceDetailView: View {
                     actionCell("Kích hoạt", "checkmark.shield.fill", DoLynkTheme.primaryBlue) { activeTool = .activate }
                 }
                 actionCell("Sửa IP", "network", Color(hex: 0x0EA5E9)) { activeTool = .modifyIP }
+                actionCell("Đổi Port", "number.square.fill", Color(hex: 0x0284C7)) { activeTool = .portConfig }
                 actionCell("Đổi mật khẩu", "key.fill", DoLynkTheme.warningOrange) { activeTool = .modifyPassword }
                 actionCell("Đồng bộ giờ", "clock.arrow.2.circlepath", DoLynkTheme.successGreen) { activeTool = .timeSync }
                 actionCell("Mã hóa Video", "film.stack.fill", Color(hex: 0x6366F1)) { activeTool = .encode }

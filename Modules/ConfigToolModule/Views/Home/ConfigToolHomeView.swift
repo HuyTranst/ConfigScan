@@ -14,6 +14,7 @@ enum QuickToolDestination: String, Identifiable {
     case restore
     case manualAdd
     case presetPasswords
+    case portConfig
 
     var id: String { rawValue }
 }
@@ -466,6 +467,8 @@ struct ConfigToolHomeView: View {
             ManualAddDeviceView()
         case .presetPasswords:
             PresetPasswordsView()
+        case .portConfig:
+            PortConfigView(targetDevices: devices)
         }
     }
 }

@@ -428,6 +428,28 @@ final class DHIPScannerService: ObservableObject {
         return await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: dict2), targetIp: device.ip)
     }
 
+    /// Đổi Port thiết bị qua DHIP UDP 37810 (`DHDiscover.setConfig`)
+    func modifyPortViaDHIP(
+        device: DiscoveredDevice,
+        tcpPort: Int,
+        httpPort: Int,
+        rtspPort: Int,
+        username: String,
+        password: String
+    ) async -> Bool {
+        await sendSetConfigTwoStep(
+            mac: device.mac,
+            targetIp: device.ip,
+            username: username,
+            password: password,
+            deviceConfig: [
+                "Port": tcpPort,
+                "HttpPort": httpPort,
+                "RtspPort": rtspPort
+            ]
+        )
+    }
+
     private func sendSetConfigTwoStep(
         mac: String,
         targetIp: String,
@@ -435,13 +457,29 @@ final class DHIPScannerService: ObservableObject {
         password: String,
         ipv4: [String: Any]
     ) async -> Bool {
+        await sendSetConfigTwoStep(
+            mac: mac,
+            targetIp: targetIp,
+            username: username,
+            password: password,
+            deviceConfig: ["IPv4Address": ipv4]
+        )
+    }
+
+    private func sendSetConfigTwoStep(
+        mac: String,
+        targetIp: String,
+        username: String,
+        password: String,
+        deviceConfig: [String: Any]
+    ) async -> Bool {
         let step1: [String: Any] = [
             "method": "DHDiscover.setConfig",
             "params": [
                 "mac": mac,
                 "userName": username,
                 "password": "",
-                "deviceConfig": ["IPv4Address": ipv4]
+                "deviceConfig": deviceConfig
             ]
         ]
         guard let step1Json = await sendDhipPacketAndWaitJson(packet: wrapDhipPacket(jsonDict: step1), targetIp: targetIp) else {
@@ -474,7 +512,7 @@ final class DHIPScannerService: ObservableObject {
                 "userName": username,
                 "password": hashedPassword,
                 "authorityType": authorityType,
-                "deviceConfig": ["IPv4Address": ipv4]
+                "deviceConfig": deviceConfig
             ]
         ]
         return await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: step2), targetIp: targetIp)
