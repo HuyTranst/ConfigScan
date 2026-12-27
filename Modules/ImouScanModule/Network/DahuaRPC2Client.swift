@@ -8,6 +8,54 @@ struct RPC2Session {
     let username: String
 }
 
+struct ImouTimeNTPInfo {
+    var currentTime: String
+    var ntpEnabled: Bool
+    var ntpServer: String
+    var ntpPort: Int
+    var timeZone: Int
+}
+
+struct ImouStorageItem: Identifiable {
+    let id: String
+    var name: String
+    var totalGB: Double
+    var usedGB: Double
+    var status: String
+    var type: String
+}
+
+struct ImouAutoMaintainConfig {
+    var enabled: Bool = false
+    var day: Int = 0 // 0: Hàng ngày, 1..7: Thứ 2..Chủ nhật
+    var hour: Int = 3
+    var minute: Int = 0
+}
+
+enum ImouRecordRuleMode: String, CaseIterable, Identifiable {
+    case schedule = "Schedule"
+    case continuous = "Continuous"
+    case ecoAOR = "AOR"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .schedule: return "Lưu theo lịch trình (Chuyển động)"
+        case .continuous: return "Lưu liên tục 24/7"
+        case .ecoAOR: return "Lưu tiết kiệm (Chế độ AOR)"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .schedule: return "Chỉ ghi hình khi phát hiện chuyển động hoặc theo khung giờ đã đặt."
+        case .continuous: return "Ghi hình liên tục cả ngày không ngắt quãng."
+        case .ecoAOR: return "Ghi hình tiết kiệm / Always-On Recording (nếu camera hỗ trợ AOR)."
+        }
+    }
+}
+
 enum SavedPasswordStore {
     private static let key = "ImouConfig_LastPassword"
 
@@ -322,5 +370,310 @@ final class DahuaRPC2Client {
             throw NSError(domain: "RPC2", code: -99, userInfo: [NSLocalizedDescriptionKey: "Dữ liệu phản hồi không hợp lệ."])
         }
         return obj
+    }
+
+    // MARK: - Tính năng mở rộng cho Imou Scan
+
+    private func callConfigGet(rpc: RPC2Session, name: String, options: [String: Any]? = nil) async throws -> [String: Any] {
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        var params: [String: Any] = ["name": name]
+        if let options { params["options"] = options }
+        let body: [String: Any] = [
+            "method": "configManager.getConfig",
+            "params": params,
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        return try await postJSON(url: url, body: body)
+    }
+
+    private func callConfigSet(rpc: RPC2Session, name: String, table: Any, options: [String: Any]? = nil) async throws {
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        var params: [String: Any] = ["name": name, "table": table]
+        if let options { params["options"] = options }
+        let body: [String: Any] = [
+            "method": "configManager.setConfig",
+            "params": params,
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        let resp = try await postJSON(url: url, body: body)
+        guard (resp["result"] as? Bool) == true else {
+            let err = resp["error"] as? [String: Any]
+            let msg = (err?["message"] as? String) ?? "Thiết bị từ chối cập nhật cấu hình \(name)."
+            throw NSError(domain: "RPC2", code: -20, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+    }
+
+    /// Đọc giờ hiện tại & cấu hình NTP trên thiết bị
+    func fetchTimeAndNTPInfo(rpc: RPC2Session) async throws -> ImouTimeNTPInfo {
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        var currentTime = "Không đọc được"
+        let timeBody: [String: Any] = [
+            "method": "global.getCurrentTime",
+            "params": NSNull(),
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        if let timeResp = try? await postJSON(url: url, body: timeBody) {
+            if let params = timeResp["params"] as? [String: Any], let t = params["time"] as? String {
+                currentTime = t
+            } else if let t = timeResp["result"] as? String {
+                currentTime = t
+            }
+        }
+
+        var ntpEnabled = false
+        var ntpServer = "pool.ntp.org"
+        var ntpPort = 123
+        var timeZone = 20
+
+        if let ntpResp = try? await callConfigGet(rpc: rpc, name: "NTP"),
+           let params = ntpResp["params"] as? [String: Any],
+           let table = params["table"] as? [String: Any] {
+            ntpEnabled = (table["Enable"] as? Bool) ?? false
+            if let addr = table["Address"] as? String, !addr.isEmpty { ntpServer = addr }
+            if let p = table["Port"] as? Int, p > 0 { ntpPort = p }
+            if let tz = table["TimeZone"] as? Int { timeZone = tz }
+        }
+
+        if let locResp = try? await callConfigGet(rpc: rpc, name: "Locales"),
+           let params = locResp["params"] as? [String: Any],
+           let table = params["table"] as? [String: Any],
+           let tz = table["TimeZone"] as? Int {
+            timeZone = tz
+        }
+
+        return ImouTimeNTPInfo(
+            currentTime: currentTime,
+            ntpEnabled: ntpEnabled,
+            ntpServer: ntpServer,
+            ntpPort: ntpPort,
+            timeZone: timeZone
+        )
+    }
+
+    /// Lấy danh sách thẻ nhớ / ổ lưu trữ
+    func fetchStorageList(rpc: RPC2Session) async throws -> [ImouStorageItem] {
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        let body: [String: Any] = [
+            "method": "storage.getDeviceAllInfo",
+            "params": NSNull(),
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        let resp = try await postJSON(url: url, body: body)
+        guard let params = resp["params"] as? [String: Any],
+              let list = params["info"] as? [[String: Any]] else {
+            return []
+        }
+        return list.enumerated().map { idx, item in
+            let name = (item["Name"] as? String) ?? "/dev/mmc0"
+            let state = (item["State"] as? String) ?? "Normal"
+            let details = (item["Detail"] as? [[String: Any]])?.first
+            let totalBytes = (details?["TotalBytes"] as? Double) ?? 0
+            let usedBytes = (details?["UsedBytes"] as? Double) ?? 0
+            return ImouStorageItem(
+                id: "\(idx)_\(name)",
+                name: name,
+                totalGB: totalBytes / 1_073_741_824.0,
+                usedGB: usedBytes / 1_073_741_824.0,
+                status: state,
+                type: (item["Type"] as? String) ?? "SDCard"
+            )
+        }
+    }
+
+    /// Format thẻ nhớ / ổ đĩa
+    func formatStorage(rpc: RPC2Session, storageName: String) async throws {
+        let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
+        let body1: [String: Any] = [
+            "method": "storage.formatStorageDevice",
+            "params": ["name": storageName],
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        let resp1 = try await postJSON(url: url, body: body1)
+        if (resp1["result"] as? Bool) == true { return }
+
+        let body2: [String: Any] = [
+            "method": "storage.format",
+            "params": ["name": storageName, "type": 0],
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        let resp2 = try await postJSON(url: url, body: body2)
+        guard (resp2["result"] as? Bool) == true else {
+            throw NSError(domain: "RPC2", code: -21, userInfo: [NSLocalizedDescriptionKey: "Format thẻ nhớ thất bại hoặc thiết bị không hỗ trợ."])
+        }
+    }
+
+    /// Đọc & Bật/Tắt Tin nhắn thông báo (Push Notification)
+    func getPushNotification(rpc: RPC2Session) async -> Bool {
+        for cfgName in ["MobilePushNotification", "Push"] {
+            if let resp = try? await callConfigGet(rpc: rpc, name: cfgName),
+               let params = resp["params"] as? [String: Any] {
+                if let table = params["table"] as? [String: Any], let en = table["Enable"] as? Bool {
+                    return en
+                }
+                if let list = params["table"] as? [[String: Any]], let en = list.first?["Enable"] as? Bool {
+                    return en
+                }
+            }
+        }
+        return false
+    }
+
+    func setPushNotification(rpc: RPC2Session, enabled: Bool) async throws {
+        for cfgName in ["MobilePushNotification", "Push"] {
+            if let resp = try? await callConfigGet(rpc: rpc, name: cfgName),
+               let params = resp["params"] as? [String: Any] {
+                if var table = params["table"] as? [String: Any] {
+                    table["Enable"] = enabled
+                    try await callConfigSet(rpc: rpc, name: cfgName, table: table)
+                    return
+                }
+                if var list = params["table"] as? [[String: Any]], !list.isEmpty {
+                    list[0]["Enable"] = enabled
+                    try await callConfigSet(rpc: rpc, name: cfgName, table: list)
+                    return
+                }
+            }
+        }
+        try await callConfigSet(rpc: rpc, name: "MobilePushNotification", table: ["Enable": enabled])
+    }
+
+    /// Đọc & Bật/Tắt Phát hiện chuyển động (MotionDetect)
+    func getMotionDetect(rpc: RPC2Session) async -> Bool {
+        if let resp = try? await callConfigGet(rpc: rpc, name: "MotionDetect", options: ["channel": 0]),
+           let params = resp["params"] as? [String: Any] {
+            if let list = params["table"] as? [[String: Any]], let en = list.first?["Enable"] as? Bool {
+                return en
+            }
+            if let table = params["table"] as? [String: Any], let en = table["Enable"] as? Bool {
+                return en
+            }
+        }
+        return false
+    }
+
+    func setMotionDetect(rpc: RPC2Session, enabled: Bool) async throws {
+        if let resp = try? await callConfigGet(rpc: rpc, name: "MotionDetect", options: ["channel": 0]),
+           let params = resp["params"] as? [String: Any] {
+            if var list = params["table"] as? [[String: Any]], !list.isEmpty {
+                list[0]["Enable"] = enabled
+                try await callConfigSet(rpc: rpc, name: "MotionDetect", table: list, options: ["channel": 0])
+                return
+            }
+            if var table = params["table"] as? [String: Any] {
+                table["Enable"] = enabled
+                try await callConfigSet(rpc: rpc, name: "MotionDetect", table: table, options: ["channel": 0])
+                return
+            }
+        }
+        try await callConfigSet(rpc: rpc, name: "MotionDetect", table: [["Enable": enabled]], options: ["channel": 0])
+    }
+
+    /// Đọc & Bật/Tắt WDR (Wide Dynamic Range)
+    func getWDR(rpc: RPC2Session) async -> Bool {
+        if let resp = try? await callConfigGet(rpc: rpc, name: "VideoInOptions", options: ["channel": 0]),
+           let params = resp["params"] as? [String: Any],
+           let list = params["table"] as? [[String: Any]],
+           let first = list.first {
+            if let wdr = first["WideDynamicRange"] as? [String: Any],
+               let mode = wdr["Mode"] as? String {
+                return mode.lowercased() == "open" || mode.lowercased() == "on"
+            }
+            if let bl = first["Backlight"] as? [String: Any],
+               let mode = bl["Mode"] as? String {
+                return mode.uppercased() == "WDR"
+            }
+        }
+        return false
+    }
+
+    func setWDR(rpc: RPC2Session, enabled: Bool) async throws {
+        var row: [String: Any] = [:]
+        if let resp = try? await callConfigGet(rpc: rpc, name: "VideoInOptions", options: ["channel": 0]),
+           let params = resp["params"] as? [String: Any],
+           let list = params["table"] as? [[String: Any]],
+           let first = list.first {
+            row = first
+        }
+        var wdr = (row["WideDynamicRange"] as? [String: Any]) ?? [:]
+        wdr["Mode"] = enabled ? "Open" : "Close"
+        row["WideDynamicRange"] = wdr
+
+        var bl = (row["Backlight"] as? [String: Any]) ?? [:]
+        bl["Mode"] = enabled ? "WDR" : "Off"
+        row["Backlight"] = bl
+
+        try await callConfigSet(rpc: rpc, name: "VideoInOptions", table: [row], options: ["channel": 0])
+    }
+
+    /// Đọc & Cấu hình Tự bảo trì theo thời gian (AutoMaintain)
+    func getAutoMaintain(rpc: RPC2Session) async -> ImouAutoMaintainConfig {
+        var cfg = ImouAutoMaintainConfig()
+        if let resp = try? await callConfigGet(rpc: rpc, name: "AutoMaintain"),
+           let params = resp["params"] as? [String: Any],
+           let table = params["table"] as? [String: Any] {
+            let day = (table["AutoRebootDay"] as? Int) ?? -1
+            cfg.enabled = (table["AutoRebootEnable"] as? Bool) ?? (day >= 0)
+            cfg.day = day >= 0 ? day : 0
+            cfg.hour = (table["AutoRebootHour"] as? Int) ?? 3
+            cfg.minute = (table["AutoRebootMinute"] as? Int) ?? 0
+        }
+        return cfg
+    }
+
+    func setAutoMaintain(rpc: RPC2Session, config: ImouAutoMaintainConfig) async throws {
+        var table: [String: Any] = [:]
+        if let resp = try? await callConfigGet(rpc: rpc, name: "AutoMaintain"),
+           let params = resp["params"] as? [String: Any],
+           let existing = params["table"] as? [String: Any] {
+            table = existing
+        }
+        table["AutoRebootEnable"] = config.enabled
+        table["AutoRebootDay"] = config.enabled ? config.day : -1
+        table["AutoRebootHour"] = config.hour
+        table["AutoRebootMinute"] = config.minute
+        try await callConfigSet(rpc: rpc, name: "AutoMaintain", table: table)
+    }
+
+    /// Đọc & Cấu hình Quy tắc lưu trữ ghi hình (Lịch trình / Liên tục / AOR tiết kiệm)
+    func getRecordRule(rpc: RPC2Session) async -> ImouRecordRuleMode {
+        if let aorResp = try? await callConfigGet(rpc: rpc, name: "AOR", options: ["channel": 0]),
+           let params = aorResp["params"] as? [String: Any],
+           let table = params["table"] as? [String: Any],
+           (table["Enable"] as? Bool) == true {
+            return .ecoAOR
+        }
+        if let resp = try? await callConfigGet(rpc: rpc, name: "RecordMode", options: ["channel": 0]),
+           let params = resp["params"] as? [String: Any],
+           let list = params["table"] as? [[String: Any]],
+           let modeStr = list.first?["Mode"] as? String {
+            if modeStr.lowercased() == "manual" || modeStr.lowercased() == "allday" {
+                return .continuous
+            }
+        }
+        return .schedule
+    }
+
+    func setRecordRule(rpc: RPC2Session, mode: ImouRecordRuleMode) async throws {
+        switch mode {
+        case .schedule:
+            try? await callConfigSet(rpc: rpc, name: "AOR", table: ["Enable": false], options: ["channel": 0])
+            try await callConfigSet(rpc: rpc, name: "RecordMode", table: [["Mode": "Auto"]], options: ["channel": 0])
+        case .continuous:
+            try? await callConfigSet(rpc: rpc, name: "AOR", table: ["Enable": false], options: ["channel": 0])
+            try await callConfigSet(rpc: rpc, name: "RecordMode", table: [["Mode": "Manual"]], options: ["channel": 0])
+        case .ecoAOR:
+            // Thử bật AOR (Always-On Recording), fallback sang RecordMode Auto + Smart/Eco nếu không có bảng AOR
+            do {
+                try await callConfigSet(rpc: rpc, name: "AOR", table: ["Enable": true], options: ["channel": 0])
+            } catch {
+                try await callConfigSet(rpc: rpc, name: "RecordMode", table: [["Mode": "Auto", "PreRecord": 0]], options: ["channel": 0])
+            }
+        }
     }
 }
