@@ -112,6 +112,7 @@ struct DeviceSyncTimeView: View {
                                 .padding(16)
                                 .background(Color.white)
                                 .cornerRadius(12)
+                                .transition(.opacity.combined(with: .move(edge: .top)))
                             }
 
                             if let loadError {
@@ -190,13 +191,17 @@ struct DeviceSyncTimeView: View {
                 let rpc = try await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password)
                 let info = try await DahuaRPC2Client.shared.fetchTimeAndNTPInfo(rpc: rpc)
                 await MainActor.run {
-                    self.loadedInfo = info
-                    self.isLoadingInfo = false
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        self.loadedInfo = info
+                        self.isLoadingInfo = false
+                    }
                 }
             } catch {
                 await MainActor.run {
-                    self.loadError = "Không tải được thông tin (\(dev.ip)): \(error.localizedDescription)"
-                    self.isLoadingInfo = false
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        self.loadError = "Không tải được thông tin (\(dev.ip)): \(error.localizedDescription)"
+                        self.isLoadingInfo = false
+                    }
                 }
             }
         }

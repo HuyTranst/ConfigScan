@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 @MainActor
 final class DHDiscoverService: ObservableObject {
@@ -180,7 +181,17 @@ final class DHDiscoverService: ObservableObject {
                 "DhcpEnable": dhcp
             ]
 
-            // Biến thể 1: DHDiscover.ipModify (chuẩn Dahua/Imou phổ biến nhất)
+            // Ưu tiên 1: DHDiscover.setConfig (giao thức 2 bước challenge-response chuẩn dhnetsdk.dll / ConfigTool hãng)
+            let setCfgRes = sendSetConfigTwoStep(
+                mac: device.mac,
+                targetIP: device.ip,
+                username: "admin",
+                password: password,
+                ipv4: ipv4
+            )
+            if setCfgRes.0 { return setCfgRes }
+
+            // Ưu tiên 2: DHDiscover.ipModify
             let payload1: [String: Any] = [
                 "method": "DHDiscover.ipModify",
                 "params": [
@@ -190,10 +201,10 @@ final class DHDiscoverService: ObservableObject {
                     "IPv4Address": ipv4
                 ]
             ]
-            let res1 = sendDhipCommandAndWaitReply(payload: payload1, targetIP: device.ip, timeoutSec: 2.2)
+            let res1 = sendDhipCommandAndWaitReply(payload: payload1, targetIP: device.ip, timeoutSec: 1.8)
             if res1.0 { return res1 }
 
-            // Biến thể 2: DHDiscover.modifyIP với key "pwd"
+            // Ưu tiên 3: DHDiscover.modifyIP với key "pwd"
             let payload2: [String: Any] = [
                 "method": "DHDiscover.modifyIP",
                 "params": [
@@ -203,13 +214,80 @@ final class DHDiscoverService: ObservableObject {
                     "IPv4Address": ipv4
                 ]
             ]
-            let res2 = sendDhipCommandAndWaitReply(payload: payload2, targetIP: device.ip, timeoutSec: 2.2)
+            let res2 = sendDhipCommandAndWaitReply(payload: payload2, targetIP: device.ip, timeoutSec: 1.8)
             if res2.0 { return res2 }
 
-            // Ưu tiên trả lỗi cụ thể từ thiết bị (ví dụ sai mật khẩu) thay vì lỗi timeout chung
+            // Ưu tiên trả lỗi cụ thể từ thiết bị (ví dụ sai mật khẩu)
+            if let m0 = setCfgRes.1, !m0.contains("Hết thời gian") { return setCfgRes }
             if let m1 = res1.1, !m1.contains("Hết thời gian") { return res1 }
             return res2
         }.value
+    }
+
+    /// Cơ chế đổi IP 2 bước chuẩn hãng Dahua/Imou (`DHDiscover.setConfig` qua Multicast 239.255.255.251 + Unicast)
+    nonisolated private static func sendSetConfigTwoStep(
+        mac: String,
+        targetIP: String,
+        username: String,
+        password: String,
+        ipv4: [String: Any]
+    ) -> (Bool, String?) {
+        let step1Payload: [String: Any] = [
+            "method": "DHDiscover.setConfig",
+            "params": [
+                "mac": mac,
+                "userName": username,
+                "password": "",
+                "deviceConfig": [
+                    "IPv4Address": ipv4
+                ]
+            ]
+        ]
+        guard let step1Json = sendDhipRawAndWaitJson(payload: step1Payload, targetIP: targetIP, timeoutSec: 2.0) else {
+            return (false, "Hết thời gian chờ phản hồi từ thiết bị.")
+        }
+        if let result = step1Json["result"] as? Bool, result {
+            return (true, nil)
+        }
+
+        guard let params = step1Json["params"] as? [String: Any],
+              let realm = params["realm"] as? String,
+              let random = params["random"] as? String else {
+            let errObj = step1Json["error"] as? [String: Any]
+            let msg = (errObj?["message"] as? String) ?? "Thiết bị từ chối DHDiscover.setConfig."
+            return (false, msg)
+        }
+
+        let authorityType = (params["encryption"] as? String) ?? (params["authorityType"] as? String) ?? "Default"
+        let hashedPassword: String
+        switch authorityType.lowercased() {
+        case "basic":
+            hashedPassword = password
+        case "olddigest":
+            hashedPassword = md5Upper("\(username):\(realm):\(password)")
+        default:
+            let ha1 = md5Upper("\(username):\(realm):\(password)")
+            hashedPassword = md5Upper("\(username):\(random):\(ha1)")
+        }
+
+        let step2Payload: [String: Any] = [
+            "method": "DHDiscover.setConfig",
+            "params": [
+                "mac": mac,
+                "userName": username,
+                "password": hashedPassword,
+                "authorityType": authorityType,
+                "deviceConfig": [
+                    "IPv4Address": ipv4
+                ]
+            ]
+        ]
+        return sendDhipCommandAndWaitReply(payload: step2Payload, targetIP: targetIP, timeoutSec: 2.2)
+    }
+
+    nonisolated private static func md5Upper(_ input: String) -> String {
+        let digest = Insecure.MD5.hash(data: Data(input.utf8))
+        return digest.map { String(format: "%02X", $0) }.joined()
     }
 
     /// Gửi DHIP search tới 1 IP cụ thể để lấy thông số Tên, SN, MAC, Hãng
@@ -268,11 +346,30 @@ final class DHDiscoverService: ObservableObject {
         targetIP: String,
         timeoutSec: Double
     ) -> (Bool, String?) {
+        guard let json = sendDhipRawAndWaitJson(payload: payload, targetIP: targetIP, timeoutSec: timeoutSec) else {
+            return (false, "Hết thời gian chờ phản hồi từ thiết bị.")
+        }
+        if let result = json["result"] as? Bool {
+            if result {
+                return (true, nil)
+            }
+            let errObj = json["error"] as? [String: Any]
+            let msg = (errObj?["message"] as? String) ?? "Thiết bị từ chối yêu cầu."
+            return (false, msg)
+        }
+        return (false, "Phản hồi DHIP không hợp lệ.")
+    }
+
+    nonisolated private static func sendDhipRawAndWaitJson(
+        payload: [String: Any],
+        targetIP: String,
+        timeoutSec: Double
+    ) -> [String: Any]? {
         let packet = buildDhipPacket(jsonDict: payload)
-        guard !packet.isEmpty else { return (false, "Không thể tạo gói tin DHIP.") }
+        guard !packet.isEmpty else { return nil }
 
         let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard sock >= 0 else { return (false, "Không thể mở UDP socket.") }
+        guard sock >= 0 else { return nil }
         defer { close(sock) }
 
         var yes: Int32 = 1
@@ -282,7 +379,6 @@ final class DHDiscoverService: ObservableObject {
         var timeout = timeval(tv_sec: 0, tv_usec: 350_000)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
-        // Bind port 37810 (fallback ephemeral port nếu bận) để nhận gói phản hồi từ các firmware trả về cổng 37810
         var bindAddr = sockaddr_in()
         bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         bindAddr.sin_family = sa_family_t(AF_INET)
@@ -304,6 +400,7 @@ final class DHDiscoverService: ObservableObject {
 
         let localSubnet = NetworkInterfaceHelper.currentWiFiInfo()
         sendUDP(packet: packet, to: targetIP, port: 37810, sock: sock)
+        sendUDP(packet: packet, to: "239.255.255.251", port: 37810, sock: sock)
         sendUDP(packet: packet, to: "255.255.255.255", port: 37810, sock: sock)
         if localSubnet.broadcastAddress != "255.255.255.255" {
             sendUDP(packet: packet, to: localSubnet.broadcastAddress, port: 37810, sock: sock)
@@ -321,19 +418,13 @@ final class DHDiscoverService: ObservableObject {
             }
             if received > 32 {
                 let data = Data(buffer[0..<received])
-                if let json = parseJsonFromDhip(data: data) {
-                    if let result = json["result"] as? Bool {
-                        if result {
-                            return (true, nil)
-                        }
-                        let errObj = json["error"] as? [String: Any]
-                        let msg = (errObj?["message"] as? String) ?? "Thiết bị từ chối yêu cầu."
-                        return (false, msg)
-                    }
+                if let json = parseJsonFromDhip(data: data),
+                   json["result"] != nil || json["params"] != nil {
+                    return json
                 }
             }
         }
-        return (false, "Hết thời gian chờ phản hồi từ thiết bị.")
+        return nil
     }
 
     // MARK: - Packet Builders & Parsers

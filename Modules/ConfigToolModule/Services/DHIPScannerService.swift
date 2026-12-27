@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import Combine
+import CryptoKit
 
 /// Bộ quét & cấu hình LAN chuẩn giao thức DHIP (UDP 37810) cho Dahua & Imou.
 final class DHIPScannerService: ObservableObject {
@@ -388,7 +389,19 @@ final class DHIPScannerService: ObservableObject {
             "DefaultGateway": gateway,
             "DhcpEnable": dhcp
         ]
-        // Biến thể 1: DHDiscover.ipModify (chuẩn Dahua ConfigTool)
+
+        // Ưu tiên 1: DHDiscover.setConfig (giao thức 2 bước challenge-response chuẩn ConfigTool hãng)
+        if await sendSetConfigTwoStep(
+            mac: device.mac,
+            targetIp: device.ip,
+            username: username,
+            password: password,
+            ipv4: ipv4
+        ) {
+            return true
+        }
+
+        // Biến thể 2: DHDiscover.ipModify (chuẩn Dahua ConfigTool)
         let dict1: [String: Any] = [
             "method": "DHDiscover.ipModify",
             "params": [
@@ -402,7 +415,7 @@ final class DHIPScannerService: ObservableObject {
             return true
         }
 
-        // Biến thể 2: DHDiscover.modifyIP với key "pwd" (chuẩn firmware mới / Imou)
+        // Biến thể 3: DHDiscover.modifyIP với key "pwd" (chuẩn firmware mới / Imou)
         let dict2: [String: Any] = [
             "method": "DHDiscover.modifyIP",
             "params": [
@@ -413,6 +426,63 @@ final class DHIPScannerService: ObservableObject {
             ]
         ]
         return await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: dict2), targetIp: device.ip)
+    }
+
+    private func sendSetConfigTwoStep(
+        mac: String,
+        targetIp: String,
+        username: String,
+        password: String,
+        ipv4: [String: Any]
+    ) async -> Bool {
+        let step1: [String: Any] = [
+            "method": "DHDiscover.setConfig",
+            "params": [
+                "mac": mac,
+                "userName": username,
+                "password": "",
+                "deviceConfig": ["IPv4Address": ipv4]
+            ]
+        ]
+        guard let step1Json = await sendDhipPacketAndWaitJson(packet: wrapDhipPacket(jsonDict: step1), targetIp: targetIp) else {
+            return false
+        }
+        if let result = step1Json["result"] as? Bool, result {
+            return true
+        }
+        guard let params = step1Json["params"] as? [String: Any],
+              let realm = params["realm"] as? String,
+              let random = params["random"] as? String else {
+            return false
+        }
+        let authorityType = (params["encryption"] as? String) ?? (params["authorityType"] as? String) ?? "Default"
+        let hashedPassword: String
+        switch authorityType.lowercased() {
+        case "basic":
+            hashedPassword = password
+        case "olddigest":
+            hashedPassword = md5Upper("\(username):\(realm):\(password)")
+        default:
+            let ha1 = md5Upper("\(username):\(realm):\(password)")
+            hashedPassword = md5Upper("\(username):\(random):\(ha1)")
+        }
+
+        let step2: [String: Any] = [
+            "method": "DHDiscover.setConfig",
+            "params": [
+                "mac": mac,
+                "userName": username,
+                "password": hashedPassword,
+                "authorityType": authorityType,
+                "deviceConfig": ["IPv4Address": ipv4]
+            ]
+        ]
+        return await sendDhipCommandAndWaitAck(packet: wrapDhipPacket(jsonDict: step2), targetIp: targetIp)
+    }
+
+    private func md5Upper(_ input: String) -> String {
+        let digest = Insecure.MD5.hash(data: Data(input.utf8))
+        return digest.map { String(format: "%02X", $0) }.joined()
     }
 
     /// Kích hoạt thiết bị chưa khởi tạo qua DHIP
@@ -443,27 +513,39 @@ final class DHIPScannerService: ObservableObject {
     }
 
     private func sendDhipCommandAndWaitAck(packet: Data, targetIp: String) async -> Bool {
+        guard let obj = await sendDhipPacketAndWaitJson(packet: packet, targetIp: targetIp),
+              let result = obj["result"] as? Bool else {
+            return false
+        }
+        return result
+    }
+
+    private func sendDhipPacketAndWaitJson(packet: Data, targetIp: String) async -> [String: Any]? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
                 guard sock >= 0 else {
-                    continuation.resume(returning: false)
+                    continuation.resume(returning: nil)
                     return
                 }
                 defer { close(sock) }
 
                 var broadcast: Int32 = 1
                 setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size))
+                var reuse: Int32 = 1
+                setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+                setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout<Int32>.size))
 
                 var timeout = timeval(tv_sec: 0, tv_usec: 400_000)
                 setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
-                // Gửi cả unicast lẫn broadcast để hỗ trợ camera khác subnet
+                // Gửi cả unicast, multicast 239.255.255.251 và broadcast để hỗ trợ mọi firmware & khác subnet
                 self.sendUDP(sock: sock, packet: packet, ip: targetIp, port: self.dhipPort)
+                self.sendUDP(sock: sock, packet: packet, ip: "239.255.255.251", port: self.dhipPort)
                 self.sendUDP(sock: sock, packet: packet, ip: "255.255.255.255", port: self.dhipPort)
 
                 var buffer = [UInt8](repeating: 0, count: 4096)
-                let deadline = CFAbsoluteTimeGetCurrent() + 2.5
+                let deadline = CFAbsoluteTimeGetCurrent() + 2.2
                 while CFAbsoluteTimeGetCurrent() < deadline {
                     var senderAddr = sockaddr_in()
                     var addrLen = socklen_t(MemoryLayout<sockaddr_in>.size)
@@ -477,13 +559,13 @@ final class DHIPScannerService: ObservableObject {
                         if let firstBrace = data.firstIndex(of: 0x7B),
                            let lastBrace = data.lastIndex(of: 0x7D),
                            let obj = try? JSONSerialization.jsonObject(with: data.subdata(in: firstBrace..<(lastBrace + 1))) as? [String: Any],
-                           let result = obj["result"] as? Bool {
-                            continuation.resume(returning: result)
+                           obj["result"] != nil || obj["params"] != nil {
+                            continuation.resume(returning: obj)
                             return
                         }
                     }
                 }
-                continuation.resume(returning: false)
+                continuation.resume(returning: nil)
             }
         }
     }
