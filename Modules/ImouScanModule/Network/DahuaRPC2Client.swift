@@ -100,7 +100,8 @@ final class DahuaRPC2Client {
     }
 
     func login(ip: String, port: Int = 80, username: String = "admin", password: String) async throws -> RPC2Session {
-        let url = try safeURL(ip: ip, port: port, path: "/RPC2_Login")
+        let safePort = port > 0 ? port : 80
+        let url = try safeURL(ip: ip, port: safePort, path: "/RPC2_Login")
 
         // Bước 1: Yêu cầu challenge (realm + random)
         let step1Body: [String: Any] = [
@@ -114,6 +115,12 @@ final class DahuaRPC2Client {
         ]
 
         let step1Resp = try await postJSON(url: url, body: step1Body)
+        if let result = step1Resp["result"] as? Bool, result == true,
+           let activeSession = step1Resp["session"] as? String {
+            SavedPasswordStore.lastPassword = password
+            return RPC2Session(ip: ip, port: safePort, sessionId: activeSession, username: username)
+        }
+
         guard let params = step1Resp["params"] as? [String: Any],
               let realm = params["realm"] as? String,
               let random = params["random"] as? String,
@@ -121,6 +128,7 @@ final class DahuaRPC2Client {
             throw NSError(domain: "RPC2", code: -1, userInfo: [NSLocalizedDescriptionKey: "Thiết bị không phản hồi giao thức RPC2."])
         }
 
+        let encryption = (params["encryption"] as? String) ?? "Default"
         // Bước 2: Mã hóa challenge Dahua: MD5(userName:random:MD5(userName:realm:password))
         let ha1 = md5Hex("\(username):\(realm):\(password)")
         let responseHash = md5Hex("\(username):\(random):\(ha1)")
@@ -132,7 +140,7 @@ final class DahuaRPC2Client {
                 "password": responseHash,
                 "clientType": "Web3.0",
                 "authorityType": "Default",
-                "passwordType": "Default"
+                "passwordType": encryption
             ],
             "id": nextId(),
             "session": sessionStr
@@ -142,7 +150,7 @@ final class DahuaRPC2Client {
         if let result = step2Resp["result"] as? Bool, result {
             let activeSession = (step2Resp["session"] as? String) ?? sessionStr
             SavedPasswordStore.lastPassword = password
-            return RPC2Session(ip: ip, port: port, sessionId: activeSession, username: username)
+            return RPC2Session(ip: ip, port: safePort, sessionId: activeSession, username: username)
         }
 
         let errorInfo = step2Resp["error"] as? [String: Any]
