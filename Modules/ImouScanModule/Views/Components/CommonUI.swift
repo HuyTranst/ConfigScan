@@ -287,6 +287,9 @@ struct InputPasswordModal: View {
             .padding(20)
             .background(RoundedRectangle(cornerRadius: 16).fill(Color.white))
             .padding(.horizontal, 28)
+            .onTapGesture {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
         }
         .onAppear {
             if useSavedPassword {
@@ -299,10 +302,35 @@ struct InputPasswordModal: View {
 struct BatchExecutionResultView: View {
     let title: String
     let items: [BatchResultItem]
+    var progress: Double? = nil
+    var statusText: String? = nil
     let onDone: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
+            if let progress {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(statusText ?? "Đang xử lý...")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(ImouTheme.c40TextPrimary)
+                        Spacer()
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 14, weight: .bold, design: .monospaced))
+                            .foregroundColor(progress >= 1.0 ? ImouTheme.successGreen : ImouTheme.primaryBlue)
+                    }
+
+                    ProgressView(value: min(max(progress, 0.0), 1.0))
+                        .progressViewStyle(.linear)
+                        .tint(progress >= 1.0 ? ImouTheme.successGreen : ImouTheme.primaryBlue)
+                        .animation(.easeInOut(duration: 0.25), value: progress)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color.white)
+                Divider()
+            }
+
             List(items) { item in
                 HStack(spacing: 12) {
                     DeviceBrandIcon(brand: item.device.brand, size: 42)

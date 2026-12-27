@@ -21,6 +21,9 @@ struct DeviceDetailView: View {
         case syncTime
         case channelEdit(ChannelInfo)
         case nightVision
+        case storageFormat
+        case portConfig
+        case autoMaintain
 
         var id: String {
             switch self {
@@ -29,6 +32,9 @@ struct DeviceDetailView: View {
             case .syncTime: return "sync"
             case .channelEdit(let ch): return "ch_\(ch.id)"
             case .nightVision: return "nv"
+            case .storageFormat: return "storage"
+            case .portConfig: return "port"
+            case .autoMaintain: return "maintain"
             }
         }
     }
@@ -102,6 +108,12 @@ struct DeviceDetailView: View {
                     Button("Thay đổi mật khẩu") { activeSubRoute = .changePassword }
                     Button("Đồng bộ thời gian") { activeSubRoute = .syncTime }
                     Button("Tầm nhìn ban đêm cơ bản") { activeSubRoute = .nightVision }
+                }
+
+                Section("Lưu trữ, Kết nối & Bảo trì") {
+                    Button("Connect (Đổi Port 37777 / HTTP)") { activeSubRoute = .portConfig }
+                    Button("Format thẻ nhớ") { activeSubRoute = .storageFormat }
+                    Button("Tự động bảo trì (AutoMaintain)") { activeSubRoute = .autoMaintain }
                 }
 
                 Section(footer: Text("Vui lòng mở giao thức này một cách thận trọng, vì bản thân dịch vụ này tiềm ẩn rủi ro bảo mật.")) {
@@ -217,6 +229,12 @@ struct DeviceDetailView: View {
             }
         case .nightVision:
             NightVisionView(rpc: rpcSession)
+        case .storageFormat:
+            StorageFormatView(rpc: rpcSession)
+        case .portConfig:
+            DevicePortConfigView(device: device, password: password, rpc: rpcSession)
+        case .autoMaintain:
+            AutoMaintainView(rpc: rpcSession)
         case .none:
             EmptyView()
         }

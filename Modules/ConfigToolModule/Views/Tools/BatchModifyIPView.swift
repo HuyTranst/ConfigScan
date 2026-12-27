@@ -47,7 +47,7 @@ struct BatchModifyIPView: View {
                     TextField("Tài khoản", text: $username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    SecureField("Mật khẩu (để trống nếu dùng mật khẩu đã lưu)", text: $password)
+                    DoLynkPasswordField(placeholder: "Mật khẩu (để trống nếu dùng mật khẩu đã lưu)", text: $password)
                 }
 
                 if !results.isEmpty {
@@ -76,11 +76,18 @@ struct BatchModifyIPView: View {
                     .disabled(targetDevices.isEmpty || isProcessing)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Sửa IP thiết bị")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng") { dismiss() }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Ẩn bàn phím") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
                 }
             }
             .onAppear {

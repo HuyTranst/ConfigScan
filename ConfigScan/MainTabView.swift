@@ -38,16 +38,11 @@ struct MainTabView: View {
                 }
                 .tag(MainTab.imouScan)
 
-            TestPlaceholderView(
-                title: "Test1",
-                subtitle: "Khu vực thử nghiệm tính năng mới (sẽ phát triển sau).",
-                iconName: "hammer.fill",
-                accentColor: .orange
-            )
-            .tabItem {
-                Label("Test1", systemImage: "hammer.fill")
-            }
-            .tag(MainTab.test1)
+            DDNSTestView()
+                .tabItem {
+                    Label("Test1", systemImage: "hammer.fill")
+                }
+                .tag(MainTab.test1)
 
             TestPlaceholderView(
                 title: "Test2",
@@ -67,5 +62,6 @@ struct MainTabView: View {
                 .tag(MainTab.settings)
         }
         .tint(Color(red: 41/255, green: 91/255, blue: 255/255))
+        .scrollDismissesKeyboard(.interactively)
     }
 }

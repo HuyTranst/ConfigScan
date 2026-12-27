@@ -30,9 +30,9 @@ struct ModifyPasswordView: View {
                     TextField("Tài khoản", text: $username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    SecureField("Mật khẩu cũ (để trống nếu dùng mật khẩu lưu sẵn)", text: $oldPassword)
-                    SecureField("Mật khẩu mới", text: $newPassword)
-                    SecureField("Nhập lại mật khẩu mới", text: $confirmPassword)
+                    DoLynkPasswordField(placeholder: "Mật khẩu cũ (để trống nếu dùng mật khẩu lưu sẵn)", text: $oldPassword)
+                    DoLynkPasswordField(placeholder: "Mật khẩu mới", text: $newPassword)
+                    DoLynkPasswordField(placeholder: "Nhập lại mật khẩu mới", text: $confirmPassword)
                 }
 
                 if !results.isEmpty {

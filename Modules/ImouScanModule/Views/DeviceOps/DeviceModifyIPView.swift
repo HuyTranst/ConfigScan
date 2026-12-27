@@ -11,6 +11,8 @@ struct DeviceModifyIPView: View {
     @State private var gateway: String = "192.168.1.1"
     @State private var errorMsg: String?
     @State private var batchItems: [BatchResultItem] = []
+    @State private var progressValue: Double = 0.0
+    @State private var progressStatusText: String = "Đang chuẩn bị..."
     @State private var showResult: Bool = false
 
     var body: some View {
@@ -100,12 +102,23 @@ struct DeviceModifyIPView: View {
                 destination: BatchExecutionResultView(
                     title: "Kết quả thực thi lệnh",
                     items: batchItems,
+                    progress: progressValue,
+                    statusText: progressStatusText,
                     onDone: onDone
                 ),
                 isActive: $showResult
             ) { EmptyView() }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Ẩn bàn phím") {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                }
+            }
+        }
         .onAppear {
             if let first = devices.first {
                 dhcpEnabled = first.dhcpEnabled
@@ -138,9 +151,12 @@ struct DeviceModifyIPView: View {
 
         errorMsg = nil
         batchItems = devices.map { BatchResultItem(id: $0.id, device: $0, state: .running) }
+        progressValue = 0.05
+        progressStatusText = "Đang bắt đầu sửa đổi IP..."
         showResult = true
 
         Task {
+            let totalDevices = max(Double(batchItems.count), 1.0)
             for idx in batchItems.indices {
                 let dev = batchItems[idx].device
                 let targetIP = dhcpEnabled ? dev.ip : (NetworkInterfaceHelper.incrementIP(startIP, by: idx) ?? startIP)
@@ -149,7 +165,16 @@ struct DeviceModifyIPView: View {
                 var lastError: String?
 
                 for attempt in 1...5 {
-                    let (ok, msg) = await DHDiscoverService.modifyDeviceIP(
+                    let baseP = Double(idx) / totalDevices
+                    let stepP = (Double(attempt - 1) / 5.0) / totalDevices
+                    await MainActor.run {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            progressValue = min(0.95, max(0.05, baseP + stepP + 0.05))
+                            progressStatusText = "Đang cấu hình \(dev.ip) (lần \(attempt)/5)..."
+                        }
+                    }
+
+                    var (ok, msg) = await DHDiscoverService.modifyDeviceIP(
                         device: dev,
                         password: password,
                         newIP: targetIP,
@@ -157,33 +182,58 @@ struct DeviceModifyIPView: View {
                         gateway: gateway,
                         dhcp: dhcpEnabled
                     )
+                    var methodTag = ok ? (msg ?? "DHIP") : ""
+
                     if !ok {
-                        lastError = msg
+                        if let rpc = try? await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password) {
+                            do {
+                                try await DahuaRPC2Client.shared.setNetworkConfig(
+                                    rpc: rpc,
+                                    newIP: targetIP,
+                                    subnetMask: subnetMask,
+                                    gateway: gateway,
+                                    dhcp: dhcpEnabled
+                                )
+                                await DahuaRPC2Client.shared.logout(rpc: rpc)
+                                ok = true
+                                methodTag = "PP4: HTTP RPC2"
+                            } catch {
+                                await DahuaRPC2Client.shared.logout(rpc: rpc)
+                                lastError = error.localizedDescription
+                            }
+                        } else if let m = msg {
+                            lastError = m
+                        }
+                    }
+
+                    if let err = lastError?.lowercased(),
+                       err.contains("mật khẩu") || err.contains("password") || err.contains("khóa") || err.contains("locked") || err.contains("2686320") {
+                        break
                     }
 
                     if dhcpEnabled {
                         if ok {
                             success = true
                             await MainActor.run {
-                                batchItems[idx].state = .success("Đã bật DHCP (lần \(attempt))")
+                                batchItems[idx].state = .success("Đã bật DHCP (\(methodTag))")
                             }
                             break
                         }
                     } else {
-                        // Chờ thiết bị áp dụng IP mới rồi kiểm tra xác nhận
                         try? await Task.sleep(nanoseconds: 1_200_000_000)
                         let verified = await DHDiscoverService.verifyDeviceIP(mac: dev.mac, expectedIP: targetIP)
                         if verified {
                             success = true
+                            let tag = methodTag.isEmpty ? "lần \(attempt)" : methodTag
                             await MainActor.run {
-                                batchItems[idx].state = .success("IP mới: \(targetIP) (đã xác nhận lần \(attempt))")
+                                batchItems[idx].state = .success("IP mới: \(targetIP) (\(tag))")
                             }
                             break
                         }
                     }
 
                     if attempt < 5 {
-                        try? await Task.sleep(nanoseconds: 600_000_000)
+                        try? await Task.sleep(nanoseconds: 500_000_000)
                     }
                 }
 
@@ -194,6 +244,19 @@ struct DeviceModifyIPView: View {
                             : (lastError ?? "Đã thử 5 lần nhưng chưa xác nhận được IP mới \(targetIP).")
                         batchItems[idx].state = .failed(fallback)
                     }
+                }
+
+                await MainActor.run {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        progressValue = Double(idx + 1) / totalDevices
+                    }
+                }
+            }
+
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    progressValue = 1.0
+                    progressStatusText = "Hoàn tất sửa đổi IP"
                 }
             }
         }
