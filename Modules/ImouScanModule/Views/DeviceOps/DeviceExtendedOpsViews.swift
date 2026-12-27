@@ -766,7 +766,11 @@ struct DevicePortConfigView: View {
 
         Task {
             // PP1 & PP2: HTTP RPC2 -> HTTP CGI
-            if let activeRpc = rpc ?? (try? await DahuaRPC2Client.shared.login(ip: device.ip, port: device.httpPort, password: password)) {
+            var resolvedRpc = rpc
+            if resolvedRpc == nil {
+                resolvedRpc = try? await DahuaRPC2Client.shared.login(ip: device.ip, port: device.httpPort, password: password)
+            }
+            if let activeRpc = resolvedRpc {
                 do {
                     let methodUsed = try await DahuaRPC2Client.shared.setPortConfig(
                         rpc: activeRpc,
