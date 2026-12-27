@@ -149,7 +149,7 @@ struct DeviceModifyIPView: View {
                 var lastError: String?
 
                 for attempt in 1...5 {
-                    let (ok, msg) = await DHDiscoverService.modifyDeviceIP(
+                    var (ok, msg) = await DHDiscoverService.modifyDeviceIP(
                         device: dev,
                         password: password,
                         newIP: targetIP,
@@ -157,8 +157,26 @@ struct DeviceModifyIPView: View {
                         gateway: gateway,
                         dhcp: dhcpEnabled
                     )
+
+                    // Fallback qua HTTP RPC2 nếu DHIP UDP 37810 không phản hồi
                     if !ok {
-                        lastError = msg
+                        if let rpc = try? await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password) {
+                            do {
+                                try await DahuaRPC2Client.shared.setNetworkConfig(
+                                    rpc: rpc,
+                                    newIP: targetIP,
+                                    subnetMask: subnetMask,
+                                    gateway: gateway,
+                                    dhcp: dhcpEnabled
+                                )
+                                ok = true
+                                msg = nil
+                            } catch {
+                                lastError = error.localizedDescription
+                            }
+                        } else if let m = msg {
+                            lastError = m
+                        }
                     }
 
                     if dhcpEnabled {

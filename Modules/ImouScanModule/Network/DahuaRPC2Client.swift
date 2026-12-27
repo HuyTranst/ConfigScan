@@ -676,4 +676,27 @@ final class DahuaRPC2Client {
             }
         }
     }
+
+    /// Đổi IP qua HTTP RPC2 (fallback khi thiết bị chặn/không phản hồi DHIP 37810)
+    func setNetworkConfig(
+        rpc: RPC2Session,
+        newIP: String,
+        subnetMask: String,
+        gateway: String,
+        dhcp: Bool
+    ) async throws {
+        var table: [String: Any] = [:]
+        if let getResp = try? await callConfigGet(rpc: rpc, name: "Network"),
+           let params = getResp["params"] as? [String: Any],
+           let existingTable = params["table"] as? [String: Any] {
+            table = existingTable
+        }
+        var eth0 = (table["eth0"] as? [String: Any]) ?? [:]
+        eth0["IPAddress"] = newIP
+        eth0["SubnetMask"] = subnetMask
+        eth0["DefaultGateway"] = gateway
+        eth0["DhcpEnable"] = dhcp
+        table["eth0"] = eth0
+        try await callConfigSet(rpc: rpc, name: "Network", table: table)
+    }
 }

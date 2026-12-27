@@ -173,21 +173,42 @@ final class DHDiscoverService: ObservableObject {
         dhcp: Bool
     ) async -> (Bool, String?) {
         await Task.detached(priority: .userInitiated) {
-            let payload: [String: Any] = [
+            let ipv4: [String: Any] = [
+                "IPAddress": newIP,
+                "SubnetMask": subnetMask,
+                "DefaultGateway": gateway,
+                "DhcpEnable": dhcp
+            ]
+
+            // Biến thể 1: DHDiscover.ipModify (chuẩn Dahua/Imou phổ biến nhất)
+            let payload1: [String: Any] = [
+                "method": "DHDiscover.ipModify",
+                "params": [
+                    "mac": device.mac,
+                    "userName": "admin",
+                    "password": password,
+                    "IPv4Address": ipv4
+                ]
+            ]
+            let res1 = sendDhipCommandAndWaitReply(payload: payload1, targetIP: device.ip, timeoutSec: 2.2)
+            if res1.0 { return res1 }
+
+            // Biến thể 2: DHDiscover.modifyIP với key "pwd"
+            let payload2: [String: Any] = [
                 "method": "DHDiscover.modifyIP",
                 "params": [
                     "mac": device.mac,
                     "userName": "admin",
                     "pwd": password,
-                    "IPv4Address": [
-                        "IPAddress": newIP,
-                        "SubnetMask": subnetMask,
-                        "DefaultGateway": gateway,
-                        "DhcpEnable": dhcp
-                    ]
+                    "IPv4Address": ipv4
                 ]
             ]
-            return sendDhipCommandAndWaitReply(payload: payload, targetIP: device.ip, timeoutSec: 4.0)
+            let res2 = sendDhipCommandAndWaitReply(payload: payload2, targetIP: device.ip, timeoutSec: 2.2)
+            if res2.0 { return res2 }
+
+            // Ưu tiên trả lỗi cụ thể từ thiết bị (ví dụ sai mật khẩu) thay vì lỗi timeout chung
+            if let m1 = res1.1, !m1.contains("Hết thời gian") { return res1 }
+            return res2
         }.value
     }
 
@@ -256,11 +277,37 @@ final class DHDiscoverService: ObservableObject {
 
         var yes: Int32 = 1
         setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
-        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 0, tv_usec: 350_000)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
+        // Bind port 37810 (fallback ephemeral port nếu bận) để nhận gói phản hồi từ các firmware trả về cổng 37810
+        var bindAddr = sockaddr_in()
+        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        bindAddr.sin_family = sa_family_t(AF_INET)
+        bindAddr.sin_port = UInt16(37810).bigEndian
+        bindAddr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let bindRes = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if bindRes != 0 {
+            bindAddr.sin_port = 0
+            _ = withUnsafePointer(to: &bindAddr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+
+        let localSubnet = NetworkInterfaceHelper.currentWiFiInfo()
         sendUDP(packet: packet, to: targetIP, port: 37810, sock: sock)
         sendUDP(packet: packet, to: "255.255.255.255", port: 37810, sock: sock)
+        if localSubnet.broadcastAddress != "255.255.255.255" {
+            sendUDP(packet: packet, to: localSubnet.broadcastAddress, port: 37810, sock: sock)
+        }
 
         var buffer = [UInt8](repeating: 0, count: 4096)
         let deadline = Date().addingTimeInterval(timeoutSec)
