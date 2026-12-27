@@ -174,7 +174,8 @@ struct PortConfigView: View {
                     results[idx].status = .success
                     results[idx].message = "Đã đổi Port (PP3: DHIP 37810): TCP=\(tcp)"
                 } else {
-                    results[idx].status = .failed("Không thể đổi Port qua RPC2, CGI và DHIP.")
+                    results[idx].status = .failed
+                    results[idx].message = "Không thể đổi Port qua RPC2, CGI và DHIP."
                 }
             }
         }
