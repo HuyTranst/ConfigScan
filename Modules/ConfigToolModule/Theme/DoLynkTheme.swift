@@ -45,3 +45,48 @@ extension View {
         modifier(DoLynkCardStyle(cornerRadius: cornerRadius))
     }
 }
+
+struct DoLynkPasswordField: View {
+    let placeholder: String
+    @Binding var text: String
+    var roundedBorder: Bool = false
+
+    @State private var isVisible: Bool = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Group {
+                if isVisible {
+                    TextField(placeholder, text: $text)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } else {
+                    SecureField(placeholder, text: $text)
+                }
+            }
+            .modifier(RoundedBorderModifier(enabled: roundedBorder))
+
+            Button {
+                isVisible.toggle()
+            } label: {
+                Image(systemName: isVisible ? "eye.slash.fill" : "eye.fill")
+                    .font(.system(size: 15))
+                    .foregroundColor(DoLynkTheme.textSecondary)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+private struct RoundedBorderModifier: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.textFieldStyle(.roundedBorder)
+        } else {
+            content
+        }
+    }
+}

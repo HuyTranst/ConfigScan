@@ -6,6 +6,7 @@ struct CloudSNView: View {
     @State private var portText: String = "80"
     @State private var username: String = "admin"
     @State private var password: String = ""
+    @State private var showPassword: Bool = false
     @State private var isConnecting: Bool = false
     @State private var session: CloudSNSession?
     @State private var statusBanner: String?
@@ -32,7 +33,22 @@ struct CloudSNView: View {
                     TextField("Tài khoản", text: $username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    SecureField("Mật khẩu thiết bị", text: $password)
+                    HStack {
+                        if showPassword {
+                            TextField("Mật khẩu thiết bị", text: $password)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("Mật khẩu thiết bị", text: $password)
+                        }
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
 
                     Button {
                         loginDevice()
@@ -108,6 +124,16 @@ struct CloudSNView: View {
             }
             .navigationTitle("CloudSN")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button {
+                        KeyboardDismissManager.dismissKeyboard()
+                    } label: {
+                        Label("Ẩn bàn phím", systemImage: "keyboard.chevron.compact.down")
+                    }
+                }
+            }
             .onAppear {
                 if password.isEmpty,
                    let saved = UserDefaults.standard.string(forKey: "ConfigScan.DefaultPassword"),
@@ -227,6 +253,7 @@ private struct CloudSNAutoMaintainView: View {
 private struct CloudSNDDNSView: View {
     let session: CloudSNSession
     @State private var cfg = CloudSNDDNSConfig()
+    @State private var showDDNSPassword = false
     @State private var isLoading = false
     @State private var msg: String?
 
@@ -264,7 +291,24 @@ private struct CloudSNDDNSView: View {
                     TextField("username", text: $cfg.username).multilineTextAlignment(.trailing)
                 }
                 LabeledContent("5. Password") {
-                    SecureField("password", text: $cfg.password).multilineTextAlignment(.trailing)
+                    HStack(spacing: 8) {
+                        if showDDNSPassword {
+                            TextField("password", text: $cfg.password)
+                                .multilineTextAlignment(.trailing)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("password", text: $cfg.password)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        Button {
+                            showDDNSPassword.toggle()
+                        } label: {
+                            Image(systemName: showDDNSPassword ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 Stepper("6. Time (Phút): \(cfg.timeAlive)", value: $cfg.timeAlive, in: 1...1440)
             }

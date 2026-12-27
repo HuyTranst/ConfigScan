@@ -172,8 +172,7 @@ struct DeviceDetailView: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                SecureField("Mật khẩu", text: $password)
-                    .textFieldStyle(.roundedBorder)
+                DoLynkPasswordField(placeholder: "Mật khẩu", text: $password, roundedBorder: true)
                 Button {
                     Task { await testLogin() }
                 } label: {

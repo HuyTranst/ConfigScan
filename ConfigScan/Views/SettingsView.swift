@@ -135,6 +135,16 @@ struct SettingsView: View {
             }
             .navigationTitle("Cài Đặt")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button {
+                        KeyboardDismissManager.dismissKeyboard()
+                    } label: {
+                        Label("Ẩn bàn phím", systemImage: "keyboard.chevron.compact.down")
+                    }
+                }
+            }
             .onAppear(perform: loadSavedCredentials)
         }
     }

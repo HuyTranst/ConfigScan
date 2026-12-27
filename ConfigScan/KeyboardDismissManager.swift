@@ -1,13 +1,24 @@
 import UIKit
 
-/// Tự động gắn thanh công cụ có nút "Ẩn bàn phím" cho mọi bàn phím trong toàn bộ ứng dụng.
-final class KeyboardDismissManager: NSObject {
+/// Tự động gắn thanh công cụ có nút "Ẩn bàn phím" cho mọi bàn phím (kể cả SecureField / sheet)
+/// và hỗ trợ chạm ra ngoài vùng nhập liệu để thu gọn bàn phím.
+final class KeyboardDismissManager: NSObject, UIGestureRecognizerDelegate {
     static let shared = KeyboardDismissManager()
 
     private var isInstalled = false
+    private var attachedWindowIds = Set<ObjectIdentifier>()
 
     private override init() {
         super.init()
+    }
+
+    static func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
     }
 
     func install() {
@@ -32,6 +43,12 @@ final class KeyboardDismissManager: NSObject {
             name: UIResponder.keyboardWillShowNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardWillShow),
+            name: UIResponder.keyboardDidShowNotification,
+            object: nil
+        )
     }
 
     @objc private func handleTextInputBegin(_ notification: Notification) {
@@ -40,30 +57,66 @@ final class KeyboardDismissManager: NSObject {
         } else if let textView = notification.object as? UITextView {
             attachToolbarIfNeeded(to: textView)
         }
+        DispatchQueue.main.async { [weak self] in
+            self?.attachToAllWindowsAndInputs()
+        }
     }
 
     @objc private func handleKeyboardWillShow() {
-        guard let window = activeKeyWindow(),
-              let responder = findFirstResponder(in: window) else {
-            return
+        DispatchQueue.main.async { [weak self] in
+            self?.attachToAllWindowsAndInputs()
         }
-        if let textField = responder as? UITextField {
+    }
+
+    private func attachToAllWindowsAndInputs() {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+
+        for window in windows {
+            installTapGestureIfNeeded(on: window)
+            attachToolbarRecursively(in: window)
+        }
+    }
+
+    private func installTapGestureIfNeeded(on window: UIWindow) {
+        let oid = ObjectIdentifier(window)
+        guard !attachedWindowIds.contains(oid) else { return }
+        attachedWindowIds.insert(oid)
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleOutsideTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        window.addGestureRecognizer(tap)
+    }
+
+    private func attachToolbarRecursively(in view: UIView) {
+        if let textField = view as? UITextField {
             attachToolbarIfNeeded(to: textField)
-        } else if let textView = responder as? UITextView {
+        } else if let textView = view as? UITextView {
             attachToolbarIfNeeded(to: textView)
+        }
+        for subview in view.subviews {
+            attachToolbarRecursively(in: subview)
         }
     }
 
     private func attachToolbarIfNeeded(to textField: UITextField) {
-        guard textField.inputAccessoryView == nil else { return }
-        textField.inputAccessoryView = makeDismissToolbar()
-        textField.reloadInputViews()
+        if textField.inputAccessoryView == nil {
+            textField.inputAccessoryView = makeDismissToolbar()
+        }
+        if textField.isFirstResponder {
+            textField.reloadInputViews()
+        }
     }
 
     private func attachToolbarIfNeeded(to textView: UITextView) {
-        guard textView.inputAccessoryView == nil else { return }
-        textView.inputAccessoryView = makeDismissToolbar()
-        textView.reloadInputViews()
+        if textView.inputAccessoryView == nil {
+            textView.inputAccessoryView = makeDismissToolbar()
+        }
+        if textView.isFirstResponder {
+            textView.reloadInputViews()
+        }
     }
 
     private func makeDismissToolbar() -> UIToolbar {
@@ -73,9 +126,8 @@ final class KeyboardDismissManager: NSObject {
         toolbar.sizeToFit()
 
         let flexSpace = UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil)
-        let hideImage = UIImage(systemName: "keyboard.chevron.compact.down")
         let iconButton = UIBarButtonItem(
-            image: hideImage,
+            image: UIImage(systemName: "keyboard.chevron.compact.down"),
             style: .plain,
             target: self,
             action: #selector(dismissKeyboardAction)
@@ -94,30 +146,21 @@ final class KeyboardDismissManager: NSObject {
     }
 
     @objc private func dismissKeyboardAction() {
-        UIApplication.shared.sendAction(
-            #selector(UIResponder.resignFirstResponder),
-            to: nil,
-            from: nil,
-            for: nil
-        )
+        Self.dismissKeyboard()
     }
 
-    private func activeKeyWindow() -> UIWindow? {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first { $0.isKeyWindow }
+    @objc private func handleOutsideTap() {
+        Self.dismissKeyboard()
     }
 
-    private func findFirstResponder(in view: UIView) -> UIView? {
-        if view.isFirstResponder {
-            return view
-        }
-        for subview in view.subviews {
-            if let found = findFirstResponder(in: subview) {
-                return found
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var current: UIView? = touch.view
+        while let v = current {
+            if v is UITextField || v is UITextView || v is UIControl {
+                return false
             }
+            current = v.superview
         }
-        return nil
+        return true
     }
 }
