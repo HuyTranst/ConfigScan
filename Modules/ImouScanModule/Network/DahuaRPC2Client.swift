@@ -150,6 +150,9 @@ final class DahuaRPC2Client {
         if code == 268632069 || code == 268632068 {
             throw NSError(domain: "RPC2", code: code, userInfo: [NSLocalizedDescriptionKey: "Lỗi tài khoản hoặc mật khẩu. Vui lòng kiểm tra trạng thái thiết bị của bạn và thử lại."])
         }
+        if code == 268632085 {
+            throw NSError(domain: "RPC2", code: code, userInfo: [NSLocalizedDescriptionKey: "Tài khoản đang bị khóa tạm thời do sai mật khẩu nhiều lần (Mã 268632085). Hãy đợi 5–30 phút hoặc khởi động lại camera."])
+        }
         throw NSError(domain: "RPC2", code: code, userInfo: [NSLocalizedDescriptionKey: "Đăng nhập thiết bị thất bại (Mã \(code))."])
     }
 

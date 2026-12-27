@@ -180,6 +180,12 @@ struct DeviceModifyIPView: View {
                         }
                     }
 
+                    // Nếu lỗi là sai mật khẩu hoặc tài khoản bị khóa thì dừng ngay, không lặp 5 lần tránh khóa camera
+                    if let err = lastError?.lowercased(),
+                       err.contains("mật khẩu") || err.contains("password") || err.contains("khóa") || err.contains("locked") || err.contains("2686320") {
+                        break
+                    }
+
                     if dhcpEnabled {
                         if ok {
                             success = true
