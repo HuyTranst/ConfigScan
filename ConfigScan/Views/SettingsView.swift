@@ -135,6 +135,14 @@ struct SettingsView: View {
             }
             .navigationTitle("Cài Đặt")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Ẩn bàn phím") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
             .onAppear(perform: loadSavedCredentials)
         }
     }
