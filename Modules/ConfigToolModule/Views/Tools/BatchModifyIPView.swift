@@ -47,7 +47,7 @@ struct BatchModifyIPView: View {
                     TextField("Tài khoản", text: $username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    DoLynkPasswordField(placeholder: "Mật khẩu (để trống nếu dùng mật khẩu đã lưu)", text: $password)
+                    SecureField("Mật khẩu (để trống nếu dùng mật khẩu đã lưu)", text: $password)
                 }
 
                 if !results.isEmpty {

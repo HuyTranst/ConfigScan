@@ -20,7 +20,7 @@ struct ManualAddDeviceView: View {
                     TextField("Tài khoản", text: $username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    DoLynkPasswordField(placeholder: "Mật khẩu", text: $password)
+                    SecureField("Mật khẩu", text: $password)
                 }
 
                 Section {

@@ -34,8 +34,8 @@ struct BatchActivateView: View {
                 }
 
                 Section("Đặt mật khẩu kích hoạt") {
-                    DoLynkPasswordField(placeholder: "Mật khẩu mới (8-32 ký tự)", text: $newPassword)
-                    DoLynkPasswordField(placeholder: "Xác nhận mật khẩu", text: $confirmPassword)
+                    SecureField("Mật khẩu mới (8-32 ký tự)", text: $newPassword)
+                    SecureField("Xác nhận mật khẩu", text: $confirmPassword)
                     TextField("Email khôi phục (tùy chọn)", text: $reservedEmail)
                         .keyboardType(.emailAddress)
                         .autocorrectionDisabled()

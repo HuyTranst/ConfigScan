@@ -5,7 +5,7 @@ import ImouScanModule
 enum MainTab: Int, CaseIterable {
     case configTool = 0
     case imouScan = 1
-    case cloudSN = 2
+    case test1 = 2
     case test2 = 3
     case settings = 4
 }
@@ -38,11 +38,16 @@ struct MainTabView: View {
                 }
                 .tag(MainTab.imouScan)
 
-            CloudSNView()
-                .tabItem {
-                    Label("CloudSN", systemImage: "cloud.fill")
-                }
-                .tag(MainTab.cloudSN)
+            TestPlaceholderView(
+                title: "Test1",
+                subtitle: "Khu vực thử nghiệm tính năng mới (sẽ phát triển sau).",
+                iconName: "hammer.fill",
+                accentColor: .orange
+            )
+            .tabItem {
+                Label("Test1", systemImage: "hammer.fill")
+            }
+            .tag(MainTab.test1)
 
             TestPlaceholderView(
                 title: "Test2",

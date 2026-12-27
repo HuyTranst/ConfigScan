@@ -16,7 +16,7 @@ struct PresetPasswordsView: View {
                     TextField("Tài khoản", text: $username)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
-                    DoLynkPasswordField(placeholder: "Mật khẩu", text: $password)
+                    SecureField("Mật khẩu", text: $password)
                     Button("Lưu mật khẩu") {
                         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
                         store.addPresetPassword(
