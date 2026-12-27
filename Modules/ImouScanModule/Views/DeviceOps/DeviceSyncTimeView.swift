@@ -157,9 +157,15 @@ struct DeviceSyncTimeView: View {
                 let dev = batchItems[idx].device
                 do {
                     let rpc = try await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password)
-                    try await DahuaRPC2Client.shared.syncTime(rpc: rpc, date: targetDate, enableNTPPlus7: true)
-                    await MainActor.run {
-                        batchItems[idx].state = .success("Đã đồng bộ giờ, bật NTP & múi giờ +7")
+                    do {
+                        try await DahuaRPC2Client.shared.syncTime(rpc: rpc, date: targetDate, enableNTPPlus7: true)
+                        await DahuaRPC2Client.shared.logout(rpc: rpc)
+                        await MainActor.run {
+                            batchItems[idx].state = .success("Đã đồng bộ giờ, bật NTP & múi giờ +7")
+                        }
+                    } catch {
+                        await DahuaRPC2Client.shared.logout(rpc: rpc)
+                        throw error
                     }
                 } catch {
                     await MainActor.run {
@@ -190,6 +196,7 @@ struct DeviceSyncTimeView: View {
             do {
                 let rpc = try await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password)
                 let info = try await DahuaRPC2Client.shared.fetchTimeAndNTPInfo(rpc: rpc)
+                await DahuaRPC2Client.shared.logout(rpc: rpc)
                 await MainActor.run {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
                         self.loadedInfo = info

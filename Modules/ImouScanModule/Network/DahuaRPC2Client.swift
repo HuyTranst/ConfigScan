@@ -164,6 +164,17 @@ final class DahuaRPC2Client {
         throw NSError(domain: "RPC2", code: code, userInfo: [NSLocalizedDescriptionKey: "Đăng nhập thiết bị thất bại (Mã \(code))."])
     }
 
+    func logout(rpc: RPC2Session) async {
+        guard let url = try? safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2") else { return }
+        let body: [String: Any] = [
+            "method": "global.logout",
+            "params": NSNull(),
+            "id": nextId(),
+            "session": rpc.sessionId
+        ]
+        _ = try? await postJSON(url: url, body: body)
+    }
+
     func modifyPassword(rpc: RPC2Session, oldPassword: String, newPassword: String) async throws {
         let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
         let body: [String: Any] = [
@@ -194,37 +205,27 @@ final class DahuaRPC2Client {
         let url = try safeURL(ip: rpc.ip, port: rpc.port, path: "/RPC2")
 
         if enableNTPPlus7 {
-            // 1. Đặt múi giờ UTC+07:00 (Index 20 trên chuẩn Dahua/Imou: Bangkok, Hanoi, Jakarta)
-            let tzBody: [String: Any] = [
-                "method": "configManager.setConfig",
-                "params": [
-                    "name": "Locales",
-                    "table": [
-                        "TimeZone": 20
-                    ]
-                ],
-                "id": nextId(),
-                "session": rpc.sessionId
-            ]
-            _ = try? await postJSON(url: url, body: tzBody)
+            // 1. Đọc & cập nhật múi giờ UTC+07:00 (giữ nguyên các trường sẵn có trong Locales)
+            if let locResp = try? await callConfigGet(rpc: rpc, name: "Locales"),
+               let params = locResp["params"] as? [String: Any],
+               var locTable = params["table"] as? [String: Any] {
+                locTable["TimeZone"] = 20
+                try? await callConfigSet(rpc: rpc, name: "Locales", table: locTable)
+            }
 
-            // 2. Bật đồng bộ NTP tự động
-            let ntpBody: [String: Any] = [
-                "method": "configManager.setConfig",
-                "params": [
-                    "name": "NTP",
-                    "table": [
-                        "Enable": true,
-                        "Address": "pool.ntp.org",
-                        "Port": 123,
-                        "UpdatePeriod": 60,
-                        "TimeZone": 20
-                    ]
-                ],
-                "id": nextId(),
-                "session": rpc.sessionId
-            ]
-            _ = try? await postJSON(url: url, body: ntpBody)
+            // 2. Đọc & bật đồng bộ NTP tự động (giữ nguyên các trường sẵn có trong NTP)
+            var ntpTable: [String: Any] = [:]
+            if let ntpResp = try? await callConfigGet(rpc: rpc, name: "NTP"),
+               let params = ntpResp["params"] as? [String: Any],
+               let existing = params["table"] as? [String: Any] {
+                ntpTable = existing
+            }
+            ntpTable["Enable"] = true
+            ntpTable["Address"] = "pool.ntp.org"
+            ntpTable["Port"] = 123
+            ntpTable["UpdatePeriod"] = 60
+            ntpTable["TimeZone"] = 20
+            try? await callConfigSet(rpc: rpc, name: "NTP", table: ntpTable)
         }
 
         // 3. Đồng bộ thời gian ngay lập tức
