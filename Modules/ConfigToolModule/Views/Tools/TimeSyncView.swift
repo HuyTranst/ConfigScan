@@ -17,10 +17,6 @@ struct TimeSyncView: View {
     @State private var ntpServer: String = "time.windows.com"
     @State private var ntpPort: Int = 123
     @State private var isProcessing: Bool = false
-    @State private var isLoadingInfo: Bool = false
-    @State private var loadedDeviceTime: String?
-    @State private var loadedNTPStatus: String?
-    @State private var loadError: String?
     @State private var results: [BatchProcessItem] = []
 
     private let timeZones: [DahuaTimeZoneOption] = [
@@ -52,47 +48,6 @@ struct TimeSyncView: View {
                 }
 
                 Section("Tùy chọn thời gian & NTP") {
-                    Button {
-                        Task { await loadCurrentTimeSettings() }
-                    } label: {
-                        HStack {
-                            if isLoadingInfo {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "arrow.down.circle.fill")
-                                    .foregroundColor(DoLynkTheme.primaryBlue)
-                            }
-                            Text(isLoadingInfo ? "Đang tải thông số từ thiết bị..." : "Load thông số hiện tại")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(DoLynkTheme.primaryBlue)
-                        }
-                    }
-                    .disabled(targetDevices.isEmpty || isLoadingInfo || isProcessing)
-
-                    if let devTime = loadedDeviceTime {
-                        HStack {
-                            Text("Giờ trên thiết bị")
-                            Spacer()
-                            Text(devTime)
-                                .font(.system(size: 13, design: .monospaced))
-                                .foregroundColor(.primary)
-                        }
-                    }
-                    if let ntpStatus = loadedNTPStatus {
-                        HStack {
-                            Text("Trạng thái NTP")
-                            Spacer()
-                            Text(ntpStatus)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(DoLynkTheme.textSecondary)
-                        }
-                    }
-                    if let err = loadError {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundColor(.red)
-                    }
-
                     Toggle("Đồng bộ theo giờ điện thoại", isOn: $syncWithPhone)
                     Toggle("Tự động bật máy chủ NTP", isOn: $enableNTP)
                     Picker("Múi giờ (TimeZone)", selection: $selectedTimeZoneIndex) {
@@ -174,30 +129,5 @@ struct TimeSyncView: View {
             }
         }
         isProcessing = false
-    }
-
-    private func loadCurrentTimeSettings() async {
-        guard let dev = targetDevices.first else { return }
-        isLoadingInfo = true
-        loadError = nil
-        do {
-            let (sid, _, _) = try await store.resolveSession(for: dev)
-            let info = try await DahuaRPC2Service.shared.fetchTimeAndNTPConfig(
-                ip: dev.ip,
-                port: dev.httpPort,
-                sessionId: sid
-            )
-            loadedDeviceTime = info.currentTime
-            loadedNTPStatus = "\(info.ntpEnabled ? "Đang bật" : "Đang tắt") (\(info.ntpServer):\(info.ntpPort))"
-            enableNTP = info.ntpEnabled
-            ntpServer = info.ntpServer
-            ntpPort = info.ntpPort
-            if timeZones.contains(where: { $0.id == info.timeZoneIndex }) {
-                selectedTimeZoneIndex = info.timeZoneIndex
-            }
-        } catch {
-            loadError = "Không tải được thông số (\(dev.ip)): \(error.localizedDescription)"
-        }
-        isLoadingInfo = false
     }
 }

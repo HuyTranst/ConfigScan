@@ -38,21 +38,12 @@ final class DahuaRPC2Service {
         return requestId
     }
 
-    private func makeRPCURL(ip: String, port: Int, path: String) throws -> URL {
-        let cleanIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\0", with: "")
-        let safePort = port > 0 ? port : 80
-        guard !cleanIP.isEmpty,
-              let url = URL(string: "http://\(cleanIP):\(safePort)\(path)") else {
-            throw RPC2Error.invalidURL
-        }
-        return url
-    }
-
     // MARK: - Đăng nhập RPC2 Challenge-Response
 
     func login(ip: String, port: Int = 80, username: String, password: String) async throws -> String {
-        let url = try makeRPCURL(ip: ip, port: port, path: "/RPC2_Login")
+        guard let url = URL(string: "http://\(ip):\(port)/RPC2_Login") else {
+            throw RPC2Error.invalidURL
+        }
 
         // Bước 1: Lấy random & realm
         let step1Body: [String: Any] = [
@@ -114,7 +105,9 @@ final class DahuaRPC2Service {
     }
 
     func callRPC(ip: String, port: Int = 80, sessionId: String, method: String, params: [String: Any] = [:]) async throws -> [String: Any] {
-        let url = try makeRPCURL(ip: ip, port: port, path: "/RPC2")
+        guard let url = URL(string: "http://\(ip):\(port)/RPC2") else {
+            throw RPC2Error.invalidURL
+        }
         let body: [String: Any] = [
             "method": method,
             "params": params,
@@ -141,27 +134,14 @@ final class DahuaRPC2Service {
         gateway: String,
         dhcp: Bool
     ) async throws {
-        // Tham khảo DoLynk-Care: đọc cấu hình Network hiện tại trước để giữ nguyên các trường như PhysicalAddress/DnsServers
-        var table: [String: Any] = [:]
-        if let getResp = try? await callRPC(
-            ip: ip,
-            port: port,
-            sessionId: sessionId,
-            method: "configManager.getConfig",
-            params: ["name": "Network"]
-        ),
-           let params = getResp["params"] as? [String: Any],
-           let existingTable = params["table"] as? [String: Any] {
-            table = existingTable
-        }
-
-        var eth0 = (table["eth0"] as? [String: Any]) ?? [:]
-        eth0["IPAddress"] = newIP
-        eth0["SubnetMask"] = subnetMask
-        eth0["DefaultGateway"] = gateway
-        eth0["DhcpEnable"] = dhcp
-        table["eth0"] = eth0
-
+        let table: [String: Any] = [
+            "eth0": [
+                "IPAddress": newIP,
+                "SubnetMask": subnetMask,
+                "DefaultGateway": gateway,
+                "DhcpEnable": dhcp
+            ]
+        ]
         _ = try await callRPC(
             ip: ip,
             port: port,
@@ -169,121 +149,6 @@ final class DahuaRPC2Service {
             method: "configManager.setConfig",
             params: ["name": "Network", "table": table]
         )
-    }
-
-    func fetchPortConfig(ip: String, port: Int = 80, sessionId: String) async -> (tcpPort: Int, httpPort: Int, rtspPort: Int) {
-        var tcpPort = 37777
-        var httpPort = port > 0 ? port : 80
-        var rtspPort = 554
-
-        if let resp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.getConfig", params: ["name": "TServer"]),
-           let params = resp["params"] as? [String: Any],
-           let table = params["table"] as? [String: Any] {
-            if let t = table["TCPPort"] as? Int, t > 0 { tcpPort = t }
-            if let h = table["HttpPort"] as? Int, h > 0 { httpPort = h }
-            if let r = table["RtspPort"] as? Int, r > 0 { rtspPort = r }
-            return (tcpPort, httpPort, rtspPort)
-        }
-
-        if let resp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.getConfig", params: ["name": "Network"]),
-           let params = resp["params"] as? [String: Any],
-           let table = params["table"] as? [String: Any],
-           let portTbl = table["Port"] as? [String: Any] {
-            if let t = portTbl["TCPPort"] as? Int, t > 0 { tcpPort = t }
-            if let h = portTbl["HttpPort"] as? Int, h > 0 { httpPort = h }
-            if let r = portTbl["RtspPort"] as? Int, r > 0 { rtspPort = r }
-        }
-        return (tcpPort, httpPort, rtspPort)
-    }
-
-    func setPortConfig(
-        ip: String,
-        port: Int = 80,
-        sessionId: String,
-        username: String,
-        password: String,
-        tcpPort: Int,
-        httpPort: Int,
-        rtspPort: Int
-    ) async throws -> String {
-        // PP1: RPC2 (TServer hoặc Network.Port)
-        if let resp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.getConfig", params: ["name": "TServer"]),
-           let params = resp["params"] as? [String: Any],
-           var table = params["table"] as? [String: Any] {
-            table["TCPPort"] = tcpPort
-            table["HttpPort"] = httpPort
-            table["RtspPort"] = rtspPort
-            if (try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.setConfig", params: ["name": "TServer", "table": table])) != nil {
-                return "PP1: HTTP RPC2 (TServer)"
-            }
-        }
-
-        if let resp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.getConfig", params: ["name": "Network"]),
-           let params = resp["params"] as? [String: Any],
-           var table = params["table"] as? [String: Any] {
-            var portTbl = (table["Port"] as? [String: Any]) ?? [:]
-            portTbl["TCPPort"] = tcpPort
-            portTbl["HttpPort"] = httpPort
-            portTbl["RtspPort"] = rtspPort
-            table["Port"] = portTbl
-            if (try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "configManager.setConfig", params: ["name": "Network", "table": table])) != nil {
-                return "PP1: HTTP RPC2 (Network)"
-            }
-        }
-
-        // PP2: HTTP CGI (/cgi-bin/configManager.cgi?action=setConfig&Network.Port.TCPPort=...)
-        let cgiPath = "/cgi-bin/configManager.cgi?action=setConfig&Network.Port.TCPPort=\(tcpPort)&Network.Port.HttpPort=\(httpPort)&Network.Port.RtspPort=\(rtspPort)"
-        let url = try makeRPCURL(ip: ip, port: port, path: cgiPath)
-        let delegate = DigestAuthDelegate(username: username, password: password)
-        let tempSession = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        defer { tempSession.invalidateAndCancel() }
-        let (data, response) = try await tempSession.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode == 200,
-           let txt = String(data: data, encoding: .utf8), txt.lowercased().contains("ok") {
-            return "PP2: HTTP CGI"
-        }
-
-        throw RPC2Error.rpcError(-30, "Thiết bị từ chối đổi Port qua RPC2 & CGI")
-    }
-
-    func fetchTimeAndNTPConfig(ip: String, port: Int = 80, sessionId: String) async throws -> (currentTime: String, ntpEnabled: Bool, ntpServer: String, ntpPort: Int, timeZoneIndex: Int) {
-        var currentTime = "Không đọc được"
-        if let timeResp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "global.getCurrentTime"),
-           let params = timeResp["params"] as? [String: Any],
-           let t = params["time"] as? String {
-            currentTime = t
-        } else if let timeResp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "global.getCurrentTime"),
-                  let t = timeResp["result"] as? String {
-            currentTime = t
-        }
-
-        var ntpEnabled = false
-        var ntpServer = "time.windows.com"
-        var ntpPort = 123
-        var timeZoneIndex = 12
-
-        if let ntpResp = try? await callRPC(
-            ip: ip,
-            port: port,
-            sessionId: sessionId,
-            method: "configManager.getConfig",
-            params: ["name": "NTP"]
-        ),
-           let params = ntpResp["params"] as? [String: Any],
-           let table = params["table"] as? [String: Any] {
-            ntpEnabled = (table["Enable"] as? Bool) ?? false
-            if let addr = table["Address"] as? String, !addr.isEmpty {
-                ntpServer = addr
-            }
-            if let p = table["Port"] as? Int, p > 0 {
-                ntpPort = p
-            }
-            if let tz = table["TimeZone"] as? Int {
-                timeZoneIndex = tz
-            }
-        }
-
-        return (currentTime, ntpEnabled, ntpServer, ntpPort, timeZoneIndex)
     }
 
     func syncTime(ip: String, port: Int = 80, sessionId: String, date: Date = Date()) async throws {
@@ -438,7 +303,7 @@ final class DahuaRPC2Service {
 
     /// Lấy ảnh snapshot trực tiếp để xem trước (Live Preview) qua HTTP Digest / Basic
     func fetchSnapshot(ip: String, port: Int = 80, username: String, password: String, channel: Int = 1) async -> Data? {
-        guard let url = try? makeRPCURL(ip: ip, port: port, path: "/cgi-bin/snapshot.cgi?channel=\(channel)") else {
+        guard let url = URL(string: "http://\(ip):\(port)/cgi-bin/snapshot.cgi?channel=\(channel)") else {
             return nil
         }
         let delegate = DigestAuthDelegate(username: username, password: password)

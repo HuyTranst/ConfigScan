@@ -149,7 +149,7 @@ struct DeviceModifyIPView: View {
                 var lastError: String?
 
                 for attempt in 1...5 {
-                    var (ok, msg) = await DHDiscoverService.modifyDeviceIP(
+                    let (ok, msg) = await DHDiscoverService.modifyDeviceIP(
                         device: dev,
                         password: password,
                         newIP: targetIP,
@@ -157,40 +157,15 @@ struct DeviceModifyIPView: View {
                         gateway: gateway,
                         dhcp: dhcpEnabled
                     )
-                    var methodTag = ok ? (msg ?? "DHIP") : ""
-
-                    // Fallback qua HTTP RPC2 nếu cả 3 phương pháp DHIP chưa phản hồi
                     if !ok {
-                        if let rpc = try? await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password) {
-                            do {
-                                try await DahuaRPC2Client.shared.setNetworkConfig(
-                                    rpc: rpc,
-                                    newIP: targetIP,
-                                    subnetMask: subnetMask,
-                                    gateway: gateway,
-                                    dhcp: dhcpEnabled
-                                )
-                                ok = true
-                                methodTag = "PP4: HTTP RPC2"
-                            } catch {
-                                lastError = error.localizedDescription
-                            }
-                        } else if let m = msg {
-                            lastError = m
-                        }
-                    }
-
-                    // Nếu lỗi là sai mật khẩu hoặc tài khoản bị khóa thì dừng ngay, không lặp 5 lần tránh khóa camera
-                    if let err = lastError?.lowercased(),
-                       err.contains("mật khẩu") || err.contains("password") || err.contains("khóa") || err.contains("locked") || err.contains("2686320") {
-                        break
+                        lastError = msg
                     }
 
                     if dhcpEnabled {
                         if ok {
                             success = true
                             await MainActor.run {
-                                batchItems[idx].state = .success("Đã bật DHCP (\(methodTag))")
+                                batchItems[idx].state = .success("Đã bật DHCP (lần \(attempt))")
                             }
                             break
                         }
@@ -200,9 +175,8 @@ struct DeviceModifyIPView: View {
                         let verified = await DHDiscoverService.verifyDeviceIP(mac: dev.mac, expectedIP: targetIP)
                         if verified {
                             success = true
-                            let tag = methodTag.isEmpty ? "lần \(attempt)" : methodTag
                             await MainActor.run {
-                                batchItems[idx].state = .success("IP mới: \(targetIP) (\(tag))")
+                                batchItems[idx].state = .success("IP mới: \(targetIP) (đã xác nhận lần \(attempt))")
                             }
                             break
                         }

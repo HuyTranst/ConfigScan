@@ -7,9 +7,6 @@ struct DeviceSyncTimeView: View {
 
     @State private var syncWithPhone: Bool = true
     @State private var customDate: Date = Date()
-    @State private var isLoadingInfo: Bool = false
-    @State private var loadedInfo: ImouTimeNTPInfo?
-    @State private var loadError: String?
     @State private var batchItems: [BatchResultItem] = []
     @State private var showResult: Bool = false
 
@@ -74,55 +71,6 @@ struct DeviceSyncTimeView: View {
                                 .foregroundColor(ImouTheme.c41TextSecondary)
                         }
                         .padding(.horizontal, 24)
-
-                        // Phần Load thông tin thiết bị & NTP
-                        VStack(alignment: .leading, spacing: 12) {
-                            Button {
-                                loadCurrentTimeInfo()
-                            } label: {
-                                HStack(spacing: 8) {
-                                    if isLoadingInfo {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "arrow.down.circle.fill")
-                                            .foregroundColor(ImouTheme.primaryBlue)
-                                    }
-                                    Text(isLoadingInfo ? "Đang tải thông tin từ thiết bị..." : "Load thông tin thiết bị & NTP")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundColor(ImouTheme.primaryBlue)
-                                    Spacer()
-                                }
-                                .padding(16)
-                                .background(Color.white)
-                                .cornerRadius(12)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(devices.isEmpty || isLoadingInfo)
-
-                            if let info = loadedInfo {
-                                VStack(spacing: 10) {
-                                    infoLine("Giờ thiết bị", info.currentTime)
-                                    Divider()
-                                    infoLine("Trạng thái NTP", info.ntpEnabled ? "Đang bật" : "Đang tắt")
-                                    Divider()
-                                    infoLine("Máy chủ NTP", "\(info.ntpServer):\(info.ntpPort)")
-                                    Divider()
-                                    infoLine("Múi giờ (Index)", "\(info.timeZone)")
-                                }
-                                .padding(16)
-                                .background(Color.white)
-                                .cornerRadius(12)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-
-                            if let loadError {
-                                Text(loadError)
-                                    .font(.system(size: 13))
-                                    .foregroundColor(ImouTheme.c30Error)
-                                    .padding(.horizontal, 4)
-                            }
-                        }
-                        .padding(.horizontal, 20)
                     }
                 }
                 .background(ImouTheme.c54Background)
@@ -157,57 +105,13 @@ struct DeviceSyncTimeView: View {
                 let dev = batchItems[idx].device
                 do {
                     let rpc = try await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password)
-                    do {
-                        try await DahuaRPC2Client.shared.syncTime(rpc: rpc, date: targetDate, enableNTPPlus7: true)
-                        await DahuaRPC2Client.shared.logout(rpc: rpc)
-                        await MainActor.run {
-                            batchItems[idx].state = .success("Đã đồng bộ giờ, bật NTP & múi giờ +7")
-                        }
-                    } catch {
-                        await DahuaRPC2Client.shared.logout(rpc: rpc)
-                        throw error
+                    try await DahuaRPC2Client.shared.syncTime(rpc: rpc, date: targetDate, enableNTPPlus7: true)
+                    await MainActor.run {
+                        batchItems[idx].state = .success("Đã đồng bộ giờ, bật NTP & múi giờ +7")
                     }
                 } catch {
                     await MainActor.run {
                         batchItems[idx].state = .failed(error.localizedDescription)
-                    }
-                }
-            }
-        }
-    }
-
-    private func infoLine(_ label: String, _ value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 14))
-                .foregroundColor(ImouTheme.c41TextSecondary)
-            Spacer()
-            Text(value)
-                .font(.system(size: 14, weight: .medium, design: .monospaced))
-                .foregroundColor(ImouTheme.c40TextPrimary)
-        }
-    }
-
-    private func loadCurrentTimeInfo() {
-        guard let dev = devices.first else { return }
-        isLoadingInfo = true
-        loadError = nil
-        Task {
-            do {
-                let rpc = try await DahuaRPC2Client.shared.login(ip: dev.ip, port: dev.httpPort, password: password)
-                let info = try await DahuaRPC2Client.shared.fetchTimeAndNTPInfo(rpc: rpc)
-                await DahuaRPC2Client.shared.logout(rpc: rpc)
-                await MainActor.run {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                        self.loadedInfo = info
-                        self.isLoadingInfo = false
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        self.loadError = "Không tải được thông tin (\(dev.ip)): \(error.localizedDescription)"
-                        self.isLoadingInfo = false
                     }
                 }
             }

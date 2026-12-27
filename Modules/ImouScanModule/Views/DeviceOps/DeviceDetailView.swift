@@ -21,12 +21,6 @@ struct DeviceDetailView: View {
         case syncTime
         case channelEdit(ChannelInfo)
         case nightVision
-        case storageFormat
-        case cameraFeatures
-        case autoMaintain
-        case recordRule
-        case qrCode
-        case portConfig
 
         var id: String {
             switch self {
@@ -35,12 +29,6 @@ struct DeviceDetailView: View {
             case .syncTime: return "sync"
             case .channelEdit(let ch): return "ch_\(ch.id)"
             case .nightVision: return "nv"
-            case .storageFormat: return "storage"
-            case .cameraFeatures: return "features"
-            case .autoMaintain: return "maintain"
-            case .recordRule: return "record"
-            case .qrCode: return "qr"
-            case .portConfig: return "port"
             }
         }
     }
@@ -114,15 +102,6 @@ struct DeviceDetailView: View {
                     Button("Thay đổi mật khẩu") { activeSubRoute = .changePassword }
                     Button("Đồng bộ thời gian") { activeSubRoute = .syncTime }
                     Button("Tầm nhìn ban đêm cơ bản") { activeSubRoute = .nightVision }
-                }
-
-                Section("Cấu hình nâng cao & Lưu trữ") {
-                    Button("Đổi Port thiết bị (37777 / HTTP / RTSP)") { activeSubRoute = .portConfig }
-                    Button("Tin nhắn thông báo, Chuyển động & WDR") { activeSubRoute = .cameraFeatures }
-                    Button("Quy tắc lưu trữ ghi hình (Lịch / 24/7 / AOR)") { activeSubRoute = .recordRule }
-                    Button("Format thẻ nhớ") { activeSubRoute = .storageFormat }
-                    Button("Tự bảo trì theo thời gian") { activeSubRoute = .autoMaintain }
-                    Button("Trích xuất mã QR thiết bị") { activeSubRoute = .qrCode }
                 }
 
                 Section(footer: Text("Vui lòng mở giao thức này một cách thận trọng, vì bản thân dịch vụ này tiềm ẩn rủi ro bảo mật.")) {
@@ -238,18 +217,6 @@ struct DeviceDetailView: View {
             }
         case .nightVision:
             NightVisionView(rpc: rpcSession)
-        case .storageFormat:
-            StorageFormatView(rpc: rpcSession)
-        case .cameraFeatures:
-            CameraFeaturesView(rpc: rpcSession)
-        case .autoMaintain:
-            AutoMaintainView(rpc: rpcSession)
-        case .recordRule:
-            RecordRuleView(rpc: rpcSession)
-        case .qrCode:
-            DeviceQRCodeView(device: device)
-        case .portConfig:
-            DevicePortConfigView(device: device, password: password, rpc: rpcSession)
         case .none:
             EmptyView()
         }
