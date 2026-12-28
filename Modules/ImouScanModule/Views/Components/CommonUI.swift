@@ -180,6 +180,7 @@ struct InputPasswordModal: View {
     let title: String
     let subtitle: String
     @Binding var isPresented: Bool
+    var onCheckWarranty: (() -> Void)? = nil
     var onConfirm: (String) -> Void
 
     @State private var password: String = ""
@@ -281,6 +282,23 @@ struct InputPasswordModal: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(RoundedRectangle(cornerRadius: 22).fill(ImouTheme.imouOrange))
+                    }
+                }
+
+                if let onCheckWarranty {
+                    Button {
+                        isPresented = false
+                        onCheckWarranty()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark.seal.fill")
+                            Text("Check Bảo Hành theo SN (Không cần đăng nhập)")
+                        }
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundColor(ImouTheme.primaryBlue)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(RoundedRectangle(cornerRadius: 20).fill(ImouTheme.primaryBlue.opacity(0.1)))
                     }
                 }
             }

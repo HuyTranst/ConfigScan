@@ -4,6 +4,7 @@ import SwiftUI
 enum InvoiceDocumentType: String, Codable, CaseIterable, Identifiable {
     case receipt = "PHIẾU THU"
     case invoice = "HÓA ĐƠN"
+    case quote = "BÁO GIÁ"
 
     var id: String { rawValue }
 }
@@ -28,6 +29,8 @@ struct LocalInvoiceItem: Identifiable, Codable, Equatable {
 }
 
 struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
+    static let defaultNotes = "Tặng Hộp Chống Nước\nTặng 3m dây điện / 1 camera\nDây cáp camera tính theo thực tế 1m 8.000đ\nBảo hành 2 năm"
+
     var id: UUID = UUID()
     var documentType: InvoiceDocumentType = .receipt
     var date: Date = Date()
@@ -35,7 +38,47 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
     var customerPhone: String = ""
     var jobTitle: String = ""
     var items: [LocalInvoiceItem] = []
+    var notes: String = LocalInvoiceRecord.defaultNotes
     var createdAt: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id, documentType, date, customerName, customerPhone, jobTitle, items, notes, createdAt
+    }
+
+    init(
+        id: UUID = UUID(),
+        documentType: InvoiceDocumentType = .receipt,
+        date: Date = Date(),
+        customerName: String = "",
+        customerPhone: String = "",
+        jobTitle: String = "",
+        items: [LocalInvoiceItem] = [],
+        notes: String = LocalInvoiceRecord.defaultNotes,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.documentType = documentType
+        self.date = date
+        self.customerName = customerName
+        self.customerPhone = customerPhone
+        self.jobTitle = jobTitle
+        self.items = items
+        self.notes = notes
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        documentType = try c.decodeIfPresent(InvoiceDocumentType.self, forKey: .documentType) ?? .receipt
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        customerName = try c.decodeIfPresent(String.self, forKey: .customerName) ?? ""
+        customerPhone = try c.decodeIfPresent(String.self, forKey: .customerPhone) ?? ""
+        jobTitle = try c.decodeIfPresent(String.self, forKey: .jobTitle) ?? ""
+        items = try c.decodeIfPresent([LocalInvoiceItem].self, forKey: .items) ?? []
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? Self.defaultNotes
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
 
     var totalAmount: Double {
         items.reduce(0) { $0 + $1.total }
@@ -46,6 +89,25 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
         f.dateFormat = "MM/yyyy"
         return f.string(from: date)
     }
+}
+
+struct SavedCustomer: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var name: String
+    var phone: String
+    var lastJobTitle: String = ""
+    var updatedAt: Date = Date()
+}
+
+struct DebtRecord: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var date: Date = Date()
+    var customerName: String = ""
+    var customerPhone: String = ""
+    var descriptionText: String = ""
+    var debtAmount: Double = 0
+    var isPaid: Bool = false
+    var createdAt: Date = Date()
 }
 
 struct InvoiceCompanySettings: Codable, Equatable {
@@ -66,9 +128,17 @@ final class LocalInvoiceStore: ObservableObject {
     @Published var company: InvoiceCompanySettings = InvoiceCompanySettings() {
         didSet { persistCompany() }
     }
+    @Published var customers: [SavedCustomer] = [] {
+        didSet { persistCustomers() }
+    }
+    @Published var debts: [DebtRecord] = [] {
+        didSet { persistDebts() }
+    }
 
     private let invoicesKey = "ConfigScan.LocalInvoices.v1"
     private let productsKey = "ConfigScan.CatalogProducts.v2"
+    private let customersKey = "ConfigScan.SavedCustomers.v1"
+    private let debtsKey = "ConfigScan.DebtRecords.v1"
     private let companyNameKey = "ConfigScan.CompanyName"
     private let companySubtitleKey = "ConfigScan.CompanySubtitle"
     private let companyPhoneKey = "ConfigScan.CompanyPhone"
@@ -77,6 +147,8 @@ final class LocalInvoiceStore: ObservableObject {
         loadCompany()
         loadProducts()
         loadInvoices()
+        loadCustomers()
+        loadDebts()
     }
 
     func loadCompany() {
@@ -130,10 +202,76 @@ final class LocalInvoiceStore: ObservableObject {
         } else {
             invoices.insert(record, at: 0)
         }
+        saveCustomerFromInvoice(record)
     }
 
     func deleteInvoice(id: UUID) {
         invoices.removeAll { $0.id == id }
+    }
+
+    private func saveCustomerFromInvoice(_ record: LocalInvoiceRecord) {
+        let name = record.customerName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let phone = record.customerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty || !phone.isEmpty else { return }
+
+        if let idx = customers.firstIndex(where: {
+            (!phone.isEmpty && $0.phone == phone) || (!name.isEmpty && $0.name.caseInsensitiveCompare(name) == .orderedSame)
+        }) {
+            customers[idx].name = name.isEmpty ? customers[idx].name : name
+            customers[idx].phone = phone.isEmpty ? customers[idx].phone : phone
+            if !record.jobTitle.isEmpty { customers[idx].lastJobTitle = record.jobTitle }
+            customers[idx].updatedAt = Date()
+        } else {
+            customers.insert(SavedCustomer(name: name.isEmpty ? "Khách lẻ" : name, phone: phone, lastJobTitle: record.jobTitle), at: 0)
+        }
+    }
+
+    func deleteCustomer(id: UUID) {
+        customers.removeAll { $0.id == id }
+    }
+
+    func upsertDebt(_ debt: DebtRecord) {
+        if let idx = debts.firstIndex(where: { $0.id == debt.id }) {
+            debts[idx] = debt
+        } else {
+            debts.insert(debt, at: 0)
+        }
+    }
+
+    func deleteDebt(id: UUID) {
+        debts.removeAll { $0.id == id }
+    }
+
+    func toggleDebtPaid(id: UUID) {
+        if let idx = debts.firstIndex(where: { $0.id == id }) {
+            debts[idx].isPaid.toggle()
+        }
+    }
+
+    private func loadCustomers() {
+        if let data = UserDefaults.standard.data(forKey: customersKey),
+           let decoded = try? JSONDecoder().decode([SavedCustomer].self, from: data) {
+            customers = decoded
+        }
+    }
+
+    private func persistCustomers() {
+        if let data = try? JSONEncoder().encode(customers) {
+            UserDefaults.standard.set(data, forKey: customersKey)
+        }
+    }
+
+    private func loadDebts() {
+        if let data = UserDefaults.standard.data(forKey: debtsKey),
+           let decoded = try? JSONDecoder().decode([DebtRecord].self, from: data) {
+            debts = decoded
+        }
+    }
+
+    private func persistDebts() {
+        if let data = try? JSONEncoder().encode(debts) {
+            UserDefaults.standard.set(data, forKey: debtsKey)
+        }
     }
 
     static func formatCurrency(_ value: Double) -> String {

@@ -210,7 +210,33 @@ struct LocalInvoicePaperView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20)
-            .padding(.bottom, 26)
+            .padding(.bottom, 12)
+
+            // Ghi chú ưu đãi & bảo hành phía dưới
+            let trimmedNotes = record.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ghi chú:")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(navyColor)
+                    ForEach(trimmedNotes.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }, id: \.self) { line in
+                        Text("• \(line.trimmingCharacters(in: .whitespaces))")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.black.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(lightBg)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(borderGray, lineWidth: 0.8)
+                )
+                .padding(.horizontal, 20)
+                .padding(.bottom, 18)
+            }
 
             // Chữ ký 2 bên
             HStack(alignment: .top) {

@@ -17,6 +17,7 @@ enum ActiveRoute: Identifiable, Hashable {
     case subnetCalculator
     case pingTool
     case wifiCheck
+    case warrantyCheck(String)
 
     var id: String {
         switch self {
@@ -27,6 +28,7 @@ enum ActiveRoute: Identifiable, Hashable {
         case .subnetCalculator: return "subnet"
         case .pingTool: return "ping"
         case .wifiCheck: return "wifi"
+        case .warrantyCheck(let sn): return "warranty_\(sn)"
         }
     }
 }
@@ -224,7 +226,10 @@ struct ConfigToolHomeView: View {
                     InputPasswordModal(
                         title: "Nhập mật khẩu thiết bị",
                         subtitle: "\(device.displayName) (\(device.ip))",
-                        isPresented: $showPwdModal
+                        isPresented: $showPwdModal,
+                        onCheckWarranty: {
+                            activeRoute = .warrantyCheck(device.serialNo)
+                        }
                     ) { pwd in
                         activeRoute = .deviceDetail(device, pwd)
                     }
@@ -442,6 +447,8 @@ struct ConfigToolHomeView: View {
             PingToolView()
         case .wifiCheck:
             WifiCheckView()
+        case .warrantyCheck(let sn):
+            ImouWarrantyCheckView(initialSN: sn)
         case .none:
             EmptyView()
         }
