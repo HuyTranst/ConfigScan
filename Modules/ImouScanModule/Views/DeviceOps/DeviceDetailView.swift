@@ -24,6 +24,7 @@ struct DeviceDetailView: View {
         case storageFormat
         case portConfig
         case autoMaintain
+        case warrantyCheck
 
         var id: String {
             switch self {
@@ -35,6 +36,7 @@ struct DeviceDetailView: View {
             case .storageFormat: return "storage"
             case .portConfig: return "port"
             case .autoMaintain: return "maintain"
+            case .warrantyCheck: return "warranty"
             }
         }
     }
@@ -111,6 +113,7 @@ struct DeviceDetailView: View {
                 }
 
                 Section("Lưu trữ, Kết nối & Bảo trì") {
+                    Button("Check bảo hành (4 Nhà phân phối)") { activeSubRoute = .warrantyCheck }
                     Button("Connect (Đổi Port 37777 / HTTP)") { activeSubRoute = .portConfig }
                     Button("Format thẻ nhớ") { activeSubRoute = .storageFormat }
                     Button("Tự động bảo trì (AutoMaintain)") { activeSubRoute = .autoMaintain }
@@ -235,6 +238,8 @@ struct DeviceDetailView: View {
             DevicePortConfigView(device: device, password: password, rpc: rpcSession)
         case .autoMaintain:
             AutoMaintainView(rpc: rpcSession)
+        case .warrantyCheck:
+            ImouWarrantyCheckView(initialSN: device.serialNo)
         case .none:
             EmptyView()
         }

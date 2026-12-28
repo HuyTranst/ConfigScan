@@ -49,7 +49,7 @@ struct ConfigToolHomeView: View {
                     // Header Gradient giống hệt device_search_top_gradient_bg
                     VStack(spacing: 0) {
                         HStack {
-                            Text("Dễ Cấu Hình")
+                            Text("Imou Scan")
                                 .font(.system(size: 20, weight: .bold))
                                 .foregroundColor(ImouTheme.c40TextPrimary)
                             Spacer()

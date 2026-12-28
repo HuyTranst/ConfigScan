@@ -5,8 +5,8 @@ import ImouScanModule
 enum MainTab: Int, CaseIterable {
     case configTool = 0
     case imouScan = 1
-    case test1 = 2
-    case test2 = 3
+    case setDDNS = 2
+    case invoice = 3
     case settings = 4
 }
 
@@ -40,20 +40,15 @@ struct MainTabView: View {
 
             DDNSTestView()
                 .tabItem {
-                    Label("Test1", systemImage: "hammer.fill")
+                    Label("Set DDNS", systemImage: "globe")
                 }
-                .tag(MainTab.test1)
+                .tag(MainTab.setDDNS)
 
-            TestPlaceholderView(
-                title: "Test2",
-                subtitle: "Khu vực thử nghiệm tính năng mới (sẽ phát triển sau).",
-                iconName: "slider.horizontal.3",
-                accentColor: .purple
-            )
-            .tabItem {
-                Label("Test2", systemImage: "slider.horizontal.3")
-            }
-            .tag(MainTab.test2)
+            InvoiceTabView()
+                .tabItem {
+                    Label("Hóa Đơn", systemImage: "doc.text.fill")
+                }
+                .tag(MainTab.invoice)
 
             SettingsView()
                 .tabItem {

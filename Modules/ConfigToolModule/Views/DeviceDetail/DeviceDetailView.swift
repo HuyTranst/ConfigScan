@@ -73,6 +73,7 @@ struct DeviceDetailView: View {
             case .ping: PingToolView(initialHost: currentDevice.ip)
             case .speedTest: NetworkSpeedTestView(devices: [currentDevice])
             case .restore: FactoryResetView(targetDevices: [currentDevice])
+            case .warrantyCheck(let sn): CTWarrantyCheckView(initialSN: sn)
             default: EmptyView()
             }
         }
@@ -264,6 +265,7 @@ struct DeviceDetailView: View {
                 actionCell("Cấu hình OSD", "textformat.abc", Color(hex: 0x8B5CF6)) { activeTool = .osd }
                 actionCell("Ban đêm", "moon.stars.fill", Color(hex: 0x1E293B)) { activeTool = .nightVision }
                 actionCell("Ping", "waveform.path.ecg", Color(hex: 0x14B8A6)) { activeTool = .ping }
+                actionCell("Check BH", "checkmark.seal.fill", Color(hex: 0x059669)) { activeTool = .warrantyCheck(currentDevice.serialNo) }
                 actionCell("Khởi động lại", "power", DoLynkTheme.warningOrange) { showRebootAlert = true }
                 actionCell("Khôi phục gốc", "arrow.counterclockwise.circle.fill", DoLynkTheme.dangerRed) { activeTool = .restore }
             }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum QuickToolDestination: String, Identifiable {
+enum QuickToolDestination: Identifiable {
     case activate
     case modifyIP
     case modifyPassword
@@ -14,8 +14,26 @@ enum QuickToolDestination: String, Identifiable {
     case restore
     case manualAdd
     case presetPasswords
+    case warrantyCheck(String)
 
-    var id: String { rawValue }
+    var id: String {
+        switch self {
+        case .warrantyCheck(let sn): return "warranty_\(sn)"
+        case .activate: return "activate"
+        case .modifyIP: return "modifyIP"
+        case .modifyPassword: return "modifyPassword"
+        case .timeSync: return "timeSync"
+        case .encode: return "encode"
+        case .osd: return "osd"
+        case .nightVision: return "nightVision"
+        case .ipScan: return "ipScan"
+        case .ping: return "ping"
+        case .speedTest: return "speedTest"
+        case .restore: return "restore"
+        case .manualAdd: return "manualAdd"
+        case .presetPasswords: return "presetPasswords"
+        }
+    }
 }
 
 struct ConfigToolHomeView: View {
@@ -466,6 +484,8 @@ struct ConfigToolHomeView: View {
             ManualAddDeviceView()
         case .presetPasswords:
             PresetPasswordsView()
+        case .warrantyCheck(let sn):
+            CTWarrantyCheckView(initialSN: sn)
         }
     }
 }

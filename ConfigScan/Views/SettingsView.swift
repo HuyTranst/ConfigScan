@@ -14,11 +14,17 @@ struct SettingsView: View {
         static let defaultPassword = "ConfigScan.DefaultPassword"
         static let configToolPresets = "ConfigManager.PresetPasswords.v1"
         static let imouLastPassword = "ImouConfig_LastPassword"
+        static let companyName = "ConfigScan.CompanyName"
+        static let companySubtitle = "ConfigScan.CompanySubtitle"
+        static let companyPhone = "ConfigScan.CompanyPhone"
     }
 
     @State private var defaultUsername: String = "admin"
     @State private var defaultPassword: String = ""
     @State private var showPassword: Bool = false
+    @State private var companyName: String = "QUỐC HUY CAMERA"
+    @State private var companyPhone: String = "0909080119"
+    @State private var companySubtitle: String = "Chuyên Lắp Đặt Camera & Hệ Thống Mạng"
     @State private var saveBannerMessage: String?
 
     var body: some View {
@@ -82,6 +88,38 @@ struct SettingsView: View {
                                 .foregroundColor(.primary)
                         }
                     }
+                }
+
+                Section {
+                    HStack {
+                        Text("Tên công ty")
+                            .frame(width: 110, alignment: .leading)
+                        TextField("QUỐC HUY CAMERA", text: $companyName)
+                    }
+                    HStack {
+                        Text("SĐT / Hotline")
+                            .frame(width: 110, alignment: .leading)
+                        TextField("0909080119", text: $companyPhone)
+                            .keyboardType(.phonePad)
+                    }
+                    HStack {
+                        Text("Mô tả / Slogan")
+                            .frame(width: 110, alignment: .leading)
+                        TextField("Chuyên Lắp Đặt Camera & Hệ Thống Mạng", text: $companySubtitle)
+                    }
+                    Button {
+                        saveCompanyInfo()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Label("Lưu thông tin công ty", systemImage: "building.2.fill")
+                                .font(.subheadline.bold())
+                            Spacer()
+                        }
+                    }
+                    .tint(.indigo)
+                } header: {
+                    Text("Thông tin Công Ty (Hóa Đơn / Phiếu Thu)")
                 }
 
                 Section("Thao tác nhanh") {
@@ -161,6 +199,25 @@ struct SettingsView: View {
         } else if let imouPass = defaults.string(forKey: StorageKeys.imouLastPassword), !imouPass.isEmpty {
             defaultPassword = imouPass
         }
+
+        if let cName = defaults.string(forKey: StorageKeys.companyName), !cName.isEmpty {
+            companyName = cName
+        }
+        if let cPhone = defaults.string(forKey: StorageKeys.companyPhone), !cPhone.isEmpty {
+            companyPhone = cPhone
+        }
+        if let cSub = defaults.string(forKey: StorageKeys.companySubtitle), !cSub.isEmpty {
+            companySubtitle = cSub
+        }
+    }
+
+    private func saveCompanyInfo() {
+        let defaults = UserDefaults.standard
+        defaults.set(companyName.trimmingCharacters(in: .whitespacesAndNewlines), forKey: StorageKeys.companyName)
+        defaults.set(companyPhone.trimmingCharacters(in: .whitespacesAndNewlines), forKey: StorageKeys.companyPhone)
+        defaults.set(companySubtitle.trimmingCharacters(in: .whitespacesAndNewlines), forKey: StorageKeys.companySubtitle)
+        LocalInvoiceStore.shared.loadCompany()
+        saveBannerMessage = "Đã lưu thông tin công ty & SĐT cho Hóa Đơn / Phiếu Thu."
     }
 
     private func saveDefaultCredentials() {

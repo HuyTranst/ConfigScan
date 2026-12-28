@@ -31,6 +31,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ConfigScan cần quyền truy cập mạng cục bộ (LAN) để quét, phát hiện và cấu hình camera/NVR Dahua &amp; Imou.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>ConfigScan cần quyền lưu hình ảnh Hóa Đơn / Phiếu Thu vào Thư viện Ảnh của bạn.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_dhip._udp</string>
