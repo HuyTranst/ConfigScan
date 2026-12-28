@@ -265,6 +265,19 @@ struct DeviceDetailView: View {
                 actionCell("Cấu hình OSD", "textformat.abc", Color(hex: 0x8B5CF6)) { activeTool = .osd }
                 actionCell("Ban đêm", "moon.stars.fill", Color(hex: 0x1E293B)) { activeTool = .nightVision }
                 actionCell("Ping", "waveform.path.ecg", Color(hex: 0x14B8A6)) { activeTool = .ping }
+                actionCell("Set DDNS", "globe", Color(hex: 0x0284C7)) {
+                    NotificationCenter.default.post(
+                        name: Notification.Name("ConfigScan.OpenDDNSWithDevice"),
+                        object: nil,
+                        userInfo: [
+                            "ip": currentDevice.ip,
+                            "port": currentDevice.httpPort,
+                            "username": username.isEmpty ? "admin" : username,
+                            "password": password
+                        ]
+                    )
+                    showToast("Đang chuyển \(currentDevice.ip) sang Tùy chỉnh tên miền...")
+                }
                 actionCell("Check BH", "checkmark.seal.fill", Color(hex: 0x059669)) { activeTool = .warrantyCheck(currentDevice.serialNo) }
                 actionCell("Khởi động lại", "power", DoLynkTheme.warningOrange) { showRebootAlert = true }
                 actionCell("Khôi phục gốc", "arrow.counterclockwise.circle.fill", DoLynkTheme.dangerRed) { activeTool = .restore }

@@ -2,6 +2,34 @@ import SwiftUI
 import ConfigToolModule
 import ImouScanModule
 
+final class DDNSLaunchBridge: ObservableObject {
+    static let shared = DDNSLaunchBridge()
+
+    @Published var pendingIP: String?
+    @Published var pendingPort: Int?
+    @Published var pendingUsername: String?
+    @Published var pendingPassword: String?
+    @Published var triggerToken: UUID?
+
+    private init() {}
+
+    func apply(userInfo: [AnyHashable: Any]) {
+        if let ip = userInfo["ip"] as? String, !ip.isEmpty {
+            pendingIP = ip
+        }
+        if let port = userInfo["port"] as? Int, port > 0 {
+            pendingPort = port
+        }
+        if let user = userInfo["username"] as? String, !user.isEmpty {
+            pendingUsername = user
+        }
+        if let pass = userInfo["password"] as? String, !pass.isEmpty {
+            pendingPassword = pass
+        }
+        triggerToken = UUID()
+    }
+}
+
 enum MainTab: Int, CaseIterable {
     case configTool = 0
     case imouScan = 1
@@ -58,5 +86,11 @@ struct MainTabView: View {
         }
         .tint(Color(red: 41/255, green: 91/255, blue: 255/255))
         .scrollDismissesKeyboard(.interactively)
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("ConfigScan.OpenDDNSWithDevice"))) { note in
+            if let info = note.userInfo {
+                DDNSLaunchBridge.shared.apply(userInfo: info)
+            }
+            selectedTab = .setDDNS
+        }
     }
 }

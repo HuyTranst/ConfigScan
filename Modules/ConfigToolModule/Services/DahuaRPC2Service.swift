@@ -180,6 +180,30 @@ final class DahuaRPC2Service {
         )
     }
 
+    func getNTPConfigAndTime(ip: String, port: Int = 80, sessionId: String) async throws -> (currentTime: String, enabled: Bool, server: String, ntpPort: Int, timeZone: Int) {
+        var currentTime = "Không rõ"
+        if let timeResp = try? await callRPC(ip: ip, port: port, sessionId: sessionId, method: "global.getCurrentTime"),
+           let params = timeResp["params"] as? [String: Any],
+           let timeStr = params["time"] as? String {
+            currentTime = timeStr
+        }
+
+        let ntpResp = try await callRPC(
+            ip: ip,
+            port: port,
+            sessionId: sessionId,
+            method: "configManager.getConfig",
+            params: ["name": "NTP"]
+        )
+        let params = ntpResp["params"] as? [String: Any]
+        let table = params?["table"] as? [String: Any]
+        let enabled = (table?["Enable"] as? Bool) ?? false
+        let server = (table?["Address"] as? String) ?? "time.windows.com"
+        let ntpPort = (table?["Port"] as? Int) ?? 123
+        let timeZone = (table?["TimeZone"] as? Int) ?? 12
+        return (currentTime, enabled, server, ntpPort, timeZone)
+    }
+
     func modifyPassword(ip: String, port: Int = 80, sessionId: String, username: String, oldPass: String, newPass: String) async throws {
         _ = try await callRPC(
             ip: ip,

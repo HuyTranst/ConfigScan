@@ -83,6 +83,20 @@ struct LocalInvoicePaperView: View {
                         Spacer(minLength: 0)
                     }
 
+                    if !record.customerAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        HStack(alignment: .top) {
+                            Text("Địa chỉ:")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(navyColor)
+                                .frame(width: 108, alignment: .leading)
+                            Text(record.customerAddress)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.black)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                    }
+
                     HStack(alignment: .top) {
                         Text("Nội dung công việc:")
                             .font(.system(size: 11, weight: .semibold))

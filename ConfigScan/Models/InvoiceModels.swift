@@ -36,13 +36,14 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
     var date: Date = Date()
     var customerName: String = ""
     var customerPhone: String = ""
+    var customerAddress: String = ""
     var jobTitle: String = ""
     var items: [LocalInvoiceItem] = []
     var notes: String = LocalInvoiceRecord.defaultNotes
     var createdAt: Date = Date()
 
     enum CodingKeys: String, CodingKey {
-        case id, documentType, date, customerName, customerPhone, jobTitle, items, notes, createdAt
+        case id, documentType, date, customerName, customerPhone, customerAddress, jobTitle, items, notes, createdAt
     }
 
     init(
@@ -51,6 +52,7 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
         date: Date = Date(),
         customerName: String = "",
         customerPhone: String = "",
+        customerAddress: String = "",
         jobTitle: String = "",
         items: [LocalInvoiceItem] = [],
         notes: String = LocalInvoiceRecord.defaultNotes,
@@ -61,6 +63,7 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
         self.date = date
         self.customerName = customerName
         self.customerPhone = customerPhone
+        self.customerAddress = customerAddress
         self.jobTitle = jobTitle
         self.items = items
         self.notes = notes
@@ -74,6 +77,7 @@ struct LocalInvoiceRecord: Identifiable, Codable, Equatable {
         date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
         customerName = try c.decodeIfPresent(String.self, forKey: .customerName) ?? ""
         customerPhone = try c.decodeIfPresent(String.self, forKey: .customerPhone) ?? ""
+        customerAddress = try c.decodeIfPresent(String.self, forKey: .customerAddress) ?? ""
         jobTitle = try c.decodeIfPresent(String.self, forKey: .jobTitle) ?? ""
         items = try c.decodeIfPresent([LocalInvoiceItem].self, forKey: .items) ?? []
         notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? Self.defaultNotes
@@ -95,8 +99,32 @@ struct SavedCustomer: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var name: String
     var phone: String
+    var address: String = ""
     var lastJobTitle: String = ""
     var updatedAt: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, phone, address, lastJobTitle, updatedAt
+    }
+
+    init(id: UUID = UUID(), name: String, phone: String, address: String = "", lastJobTitle: String = "", updatedAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.phone = phone
+        self.address = address
+        self.lastJobTitle = lastJobTitle
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        phone = try c.decodeIfPresent(String.self, forKey: .phone) ?? ""
+        address = try c.decodeIfPresent(String.self, forKey: .address) ?? ""
+        lastJobTitle = try c.decodeIfPresent(String.self, forKey: .lastJobTitle) ?? ""
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
 }
 
 struct DebtRecord: Identifiable, Codable, Equatable {
@@ -104,10 +132,40 @@ struct DebtRecord: Identifiable, Codable, Equatable {
     var date: Date = Date()
     var customerName: String = ""
     var customerPhone: String = ""
+    var customerAddress: String = ""
     var descriptionText: String = ""
     var debtAmount: Double = 0
     var isPaid: Bool = false
     var createdAt: Date = Date()
+
+    enum CodingKeys: String, CodingKey {
+        case id, date, customerName, customerPhone, customerAddress, descriptionText, debtAmount, isPaid, createdAt
+    }
+
+    init(id: UUID = UUID(), date: Date = Date(), customerName: String = "", customerPhone: String = "", customerAddress: String = "", descriptionText: String = "", debtAmount: Double = 0, isPaid: Bool = false, createdAt: Date = Date()) {
+        self.id = id
+        self.date = date
+        self.customerName = customerName
+        self.customerPhone = customerPhone
+        self.customerAddress = customerAddress
+        self.descriptionText = descriptionText
+        self.debtAmount = debtAmount
+        self.isPaid = isPaid
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? Date()
+        customerName = try c.decodeIfPresent(String.self, forKey: .customerName) ?? ""
+        customerPhone = try c.decodeIfPresent(String.self, forKey: .customerPhone) ?? ""
+        customerAddress = try c.decodeIfPresent(String.self, forKey: .customerAddress) ?? ""
+        descriptionText = try c.decodeIfPresent(String.self, forKey: .descriptionText) ?? ""
+        debtAmount = try c.decodeIfPresent(Double.self, forKey: .debtAmount) ?? 0
+        isPaid = try c.decodeIfPresent(Bool.self, forKey: .isPaid) ?? false
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
 }
 
 struct InvoiceCompanySettings: Codable, Equatable {
@@ -212,6 +270,7 @@ final class LocalInvoiceStore: ObservableObject {
     private func saveCustomerFromInvoice(_ record: LocalInvoiceRecord) {
         let name = record.customerName.trimmingCharacters(in: .whitespacesAndNewlines)
         let phone = record.customerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = record.customerAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty || !phone.isEmpty else { return }
 
         if let idx = customers.firstIndex(where: {
@@ -219,10 +278,11 @@ final class LocalInvoiceStore: ObservableObject {
         }) {
             customers[idx].name = name.isEmpty ? customers[idx].name : name
             customers[idx].phone = phone.isEmpty ? customers[idx].phone : phone
+            if !address.isEmpty { customers[idx].address = address }
             if !record.jobTitle.isEmpty { customers[idx].lastJobTitle = record.jobTitle }
             customers[idx].updatedAt = Date()
         } else {
-            customers.insert(SavedCustomer(name: name.isEmpty ? "Khách lẻ" : name, phone: phone, lastJobTitle: record.jobTitle), at: 0)
+            customers.insert(SavedCustomer(name: name.isEmpty ? "Khách lẻ" : name, phone: phone, address: address, lastJobTitle: record.jobTitle), at: 0)
         }
     }
 

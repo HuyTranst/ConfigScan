@@ -1,6 +1,26 @@
 import SwiftUI
+import SafariServices
+
+private struct IdentifiedURL: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct SafariBrowserSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let vc = SFSafariViewController(url: url)
+        vc.dismissButtonStyle = .close
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
 
 struct DDNSTestView: View {
+    @ObservedObject private var launchBridge = DDNSLaunchBridge.shared
+
     @State private var deviceIP: String = "192.168.1.108"
     @State private var httpPortText: String = "80"
     @State private var authUsername: String = "admin"
@@ -9,6 +29,8 @@ struct DDNSTestView: View {
 
     @State private var ddnsConfig = DDNSFormConfig()
     @State private var showDDNSPassword: Bool = false
+    @State private var selectedServerPreset: String = "Tùy chỉnh"
+    @State private var browseItem: IdentifiedURL?
 
     @State private var isLoading: Bool = false
     @State private var isSaving: Bool = false
@@ -16,6 +38,7 @@ struct DDNSTestView: View {
     @State private var errorBanner: String?
 
     private let serverTypes = ["DHDDNS", "FastDDNS", "NO-IP", "DynDNS", "PRIVATE DDNS", "CN99"]
+    private let serverIPPresets = ["vantechddns.com", "fastddns.net", "vinaddns.com", "easterndns.com", "Tùy chỉnh"]
 
     var body: some View {
         NavigationStack {
@@ -88,13 +111,68 @@ struct DDNSTestView: View {
                         }
                     }
 
-                    HStack {
-                        Text("2. Server IP")
-                        Spacer()
-                        TextField("www.dahuaddns.com", text: $ddnsConfig.serverIP)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("2. Server IP")
+                            Spacer()
+                            Menu {
+                                ForEach(serverIPPresets, id: \.self) { preset in
+                                    Button {
+                                        selectedServerPreset = preset
+                                        if preset != "Tùy chỉnh" {
+                                            ddnsConfig.serverIP = preset
+                                        }
+                                    } label: {
+                                        if selectedServerPreset == preset {
+                                            Label(preset, systemImage: "checkmark")
+                                        } else {
+                                            Text(preset)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(selectedServerPreset)
+                                        .font(.caption.bold())
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.caption2)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.blue.opacity(0.1))
+                                .foregroundColor(.blue)
+                                .cornerRadius(8)
+                            }
+
+                            Button {
+                                openServerWebsite()
+                            } label: {
+                                Label("Duyệt", systemImage: "safari.fill")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.blue)
+                                    .foregroundColor(.white)
+                                    .cornerRadius(8)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        TextField("Nhập hoặc chọn Server IP / tên miền...", text: $ddnsConfig.serverIP)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .multilineTextAlignment(.trailing)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(Color(.systemGray6))
+                            .cornerRadius(8)
+                            .onChange(of: ddnsConfig.serverIP) { newVal in
+                                let clean = newVal.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                                if let matched = serverIPPresets.first(where: { $0 != "Tùy chỉnh" && $0 == clean }) {
+                                    selectedServerPreset = matched
+                                } else {
+                                    selectedServerPreset = "Tùy chỉnh"
+                                }
+                            }
                     }
 
                     HStack {
@@ -177,7 +255,7 @@ struct DDNSTestView: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Set DDNS")
+            .navigationTitle("Tùy chỉnh tên miền")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
@@ -186,6 +264,10 @@ struct DDNSTestView: View {
                         dismissKeyboard()
                     }
                 }
+            }
+            .sheet(item: $browseItem) { item in
+                SafariBrowserSheet(url: item.url)
+                    .ignoresSafeArea()
             }
             .onAppear {
                 if authPassword.isEmpty,
@@ -197,7 +279,60 @@ struct DDNSTestView: View {
                    !savedUser.isEmpty {
                     authUsername = savedUser
                 }
+                consumeLaunchBridgeIfNeeded()
             }
+            .onChange(of: launchBridge.triggerToken) { _ in
+                consumeLaunchBridgeIfNeeded()
+            }
+        }
+    }
+
+    private func consumeLaunchBridgeIfNeeded() {
+        guard launchBridge.triggerToken != nil else { return }
+        if let ip = launchBridge.pendingIP, !ip.isEmpty {
+            deviceIP = ip
+        }
+        if let port = launchBridge.pendingPort {
+            httpPortText = "\(port)"
+        }
+        if let user = launchBridge.pendingUsername, !user.isEmpty {
+            authUsername = user
+        }
+        if let pass = launchBridge.pendingPassword, !pass.isEmpty {
+            authPassword = pass
+        }
+        launchBridge.pendingIP = nil
+        launchBridge.pendingPort = nil
+        launchBridge.pendingUsername = nil
+        launchBridge.pendingPassword = nil
+        launchBridge.triggerToken = nil
+        statusBanner = "Đã nhận IP \(deviceIP) từ ConfigTool."
+        errorBanner = nil
+        loadDDNS()
+    }
+
+    private func openServerWebsite() {
+        let raw = ddnsConfig.serverIP.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hostOrURL: String
+        if !raw.isEmpty {
+            hostOrURL = raw
+        } else if selectedServerPreset != "Tùy chỉnh" {
+            hostOrURL = selectedServerPreset
+        } else {
+            hostOrURL = "vantechddns.com"
+        }
+
+        let urlString: String
+        if hostOrURL.lowercased().hasPrefix("http://") || hostOrURL.lowercased().hasPrefix("https://") {
+            urlString = hostOrURL
+        } else {
+            urlString = "https://\(hostOrURL)"
+        }
+
+        if let url = URL(string: urlString) {
+            browseItem = IdentifiedURL(url: url)
+        } else {
+            errorBanner = "Địa chỉ trang web không hợp lệ: \(urlString)"
         }
     }
 

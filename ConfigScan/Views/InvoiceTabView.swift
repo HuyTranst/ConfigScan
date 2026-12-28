@@ -28,6 +28,7 @@ struct InvoiceTabView: View {
     @State private var debtSearch: String = ""
     @State private var debtFilter: DebtFilterMode = .all
     @State private var editingDebt: DebtRecord?
+    @State private var pendingToggleDebt: DebtRecord?
 
     private var availableMonths: [String] {
         let months = Set(store.invoices.map(\.monthYearKey)).sorted(by: >)
@@ -106,6 +107,26 @@ struct InvoiceTabView: View {
             .sheet(item: $editingDebt) { debt in
                 DebtEditorSheet(store: store, initialDebt: debt) { saved in
                     store.upsertDebt(saved)
+                }
+            }
+            .alert("Xác nhận đổi trạng thái công nợ", isPresented: Binding(
+                get: { pendingToggleDebt != nil },
+                set: { if !$0 { pendingToggleDebt = nil } }
+            )) {
+                Button("Hủy", role: .cancel) {
+                    pendingToggleDebt = nil
+                }
+                Button("Xác nhận") {
+                    if let target = pendingToggleDebt {
+                        store.toggleDebtPaid(id: target.id)
+                    }
+                    pendingToggleDebt = nil
+                }
+            } message: {
+                if let target = pendingToggleDebt {
+                    let customer = target.customerName.isEmpty ? "Khách lẻ" : target.customerName
+                    let nextStatus = target.isPaid ? "Còn nợ" : "Hết nợ"
+                    Text("Bạn có chắc muốn chuyển công nợ của \"\(customer)\" (\(LocalInvoiceStore.formatCurrency(target.debtAmount)) đ) sang trạng thái \"\(nextStatus)\"?")
                 }
             }
         }
@@ -336,22 +357,25 @@ struct InvoiceTabView: View {
                 List {
                     ForEach(filteredDebts) { debt in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(debt.customerName.isEmpty ? "Khách lẻ" : debt.customerName)
-                                    .font(.system(size: 15, weight: .bold))
-                                Spacer()
-                                Button {
-                                    store.toggleDebtPaid(id: debt.id)
-                                } label: {
-                                    Text(debt.isPaid ? "Hết nợ" : "Còn nợ")
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(debt.customerName.isEmpty ? "Khách lẻ" : debt.customerName)
+                                        .font(.system(size: 15, weight: .bold))
+                                    Text(debt.isPaid ? "Đã hết nợ" : "Đang còn nợ")
                                         .font(.caption.bold())
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 4)
-                                        .background(debt.isPaid ? Color.green : Color.red)
-                                        .cornerRadius(8)
+                                        .foregroundColor(debt.isPaid ? .green : .red)
                                 }
-                                .buttonStyle(.plain)
+                                Spacer()
+                                Toggle(isOn: Binding(
+                                    get: { debt.isPaid },
+                                    set: { _ in
+                                        pendingToggleDebt = debt
+                                    }
+                                )) {
+                                    EmptyView()
+                                }
+                                .labelsHidden()
+                                .tint(.green)
                             }
 
                             HStack {
@@ -362,6 +386,12 @@ struct InvoiceTabView: View {
                             }
                             .font(.caption)
                             .foregroundColor(.secondary)
+
+                            if !debt.customerAddress.isEmpty {
+                                Text("Địa chỉ: \(debt.customerAddress)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
 
                             if !debt.descriptionText.isEmpty {
                                 Text(debt.descriptionText)
@@ -443,6 +473,7 @@ private struct InvoiceEditorSheet: View {
                     TextField("Tên khách hàng", text: $record.customerName)
                     TextField("Số điện thoại khách hàng", text: $record.customerPhone)
                         .keyboardType(.phonePad)
+                    TextField("Địa chỉ khách hàng", text: $record.customerAddress)
                     TextField("Nội dung công việc", text: $record.jobTitle)
                 } header: {
                     Text("Thông tin khách hàng (tự động lưu)")
@@ -619,6 +650,9 @@ private struct InvoiceEditorSheet: View {
                 CustomerPickerSheet(store: store) { cust in
                     record.customerName = cust.name
                     record.customerPhone = cust.phone
+                    if !cust.address.isEmpty {
+                        record.customerAddress = cust.address
+                    }
                     if record.jobTitle.isEmpty {
                         record.jobTitle = cust.lastJobTitle
                     }
@@ -667,6 +701,11 @@ private struct CustomerPickerSheet: View {
                                         .font(.caption.bold())
                                         .foregroundColor(.blue)
                                 }
+                            }
+                            if !cust.address.isEmpty {
+                                Text("Đ/c: \(cust.address)")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
                             if !cust.lastJobTitle.isEmpty {
                                 Text(cust.lastJobTitle)
@@ -835,17 +874,133 @@ private struct ProductEditSheet: View {
     @State private var unit: String = "Cái"
     @State private var priceText: String = ""
 
+    private let unitPresets = ["Con", "Cái", "Mét", "Bộ", "Hộp", "Cuộn", "Gói", "Chiếc", "Lần"]
+
+    private var previewPrice: Double {
+        Double(priceText.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: "")) ?? 0
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Tên sản phẩm", text: $name)
-                TextField("Mô tả", text: $desc)
-                TextField("Đơn vị (Con / Cái / Mét)", text: $unit)
-                TextField("Giá tiền (VNĐ)", text: $priceText)
-                    .keyboardType(.numberPad)
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Tên sản phẩm / Hạng mục", systemImage: "tag.fill")
+                            .font(.caption.bold())
+                            .foregroundColor(Color(red: 27/255, green: 54/255, blue: 93/255))
+                        TextField("VD: Camera Imou IPC-S21FTP...", text: $name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .padding(10)
+                            .background(Color(.systemGray6))
+                            .cornerRadius(8)
+                    }
+                    .padding(.vertical, 4)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Mô tả chi tiết / Thông số", systemImage: "text.alignleft")
+                            .font(.caption.bold())
+                            .foregroundColor(Color(red: 27/255, green: 54/255, blue: 93/255))
+                        TextField("VD: Độ phân giải 2MP, đàm thoại 2 chiều...", text: $desc, axis: .vertical)
+                            .lineLimit(2...4)
+                            .font(.system(size: 14))
+                            .padding(10)
+                            .background(Color(.systemGray6))
+                            .cornerRadius(8)
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Thông tin cơ bản")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Chọn nhanh đơn vị tính", systemImage: "list.bullet.rectangle")
+                            .font(.caption.bold())
+                            .foregroundColor(Color(red: 27/255, green: 54/255, blue: 93/255))
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(unitPresets, id: \.self) { preset in
+                                    let isSelected = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        .caseInsensitiveCompare(preset) == .orderedSame
+                                    Button {
+                                        unit = preset
+                                    } label: {
+                                        Text(preset)
+                                            .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                                            .foregroundColor(isSelected ? .white : .primary)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(isSelected ? Color(red: 41/255, green: 91/255, blue: 255/255) : Color(.systemGray6))
+                                            .cornerRadius(16)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Hoặc tự sửa đơn vị:")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                            TextField("Nhập đơn vị (Con, Cái, Mét...)", text: $unit)
+                                .font(.system(size: 14, weight: .medium))
+                                .padding(10)
+                                .background(Color(.systemGray6))
+                                .cornerRadius(8)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Đơn vị tính")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Đơn giá bán (VNĐ)", systemImage: "dongsign.circle.fill")
+                            .font(.caption.bold())
+                            .foregroundColor(Color(red: 27/255, green: 54/255, blue: 93/255))
+                        HStack {
+                            TextField("0", text: $priceText)
+                                .keyboardType(.numberPad)
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                            Text("đ / \(unit.isEmpty ? "Cái" : unit)")
+                                .font(.caption.bold())
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(10)
+                        .background(Color(.systemGray6))
+                        .cornerRadius(8)
+
+                        if previewPrice > 0 {
+                            Text("Hiển thị: \(LocalInvoiceStore.formatCurrency(previewPrice)) đ / \(unit.isEmpty ? "Cái" : unit)")
+                                .font(.caption.bold())
+                                .foregroundColor(.blue)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } header: {
+                    Text("Giá bán")
+                }
+
+                Section {
+                    Button {
+                        saveProduct()
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Label(initialProduct.name.isEmpty ? "Thêm vào kho" : "Lưu thay đổi", systemImage: "checkmark.circle.fill")
+                                .font(.headline)
+                                .foregroundColor(.white)
+                            Spacer()
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .listRowBackground(Color(red: 41/255, green: 91/255, blue: 255/255))
+                }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(initialProduct.name.isEmpty ? "Thêm sản phẩm" : "Sửa sản phẩm")
+            .navigationTitle(initialProduct.name.isEmpty ? "Thêm sản phẩm mới" : "Chỉnh sửa sản phẩm")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -853,23 +1008,35 @@ private struct ProductEditSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Lưu") {
-                        var updated = initialProduct
-                        updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Sản phẩm mới" : name
-                        updated.descriptionText = desc
-                        updated.unit = unit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Cái" : unit
-                        updated.price = Double(priceText) ?? 0
-                        onSave(updated)
-                        dismiss()
+                        saveProduct()
+                    }
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Ẩn bàn phím") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     }
                 }
             }
             .onAppear {
                 name = initialProduct.name
                 desc = initialProduct.descriptionText
-                unit = initialProduct.unit
+                unit = initialProduct.unit.isEmpty ? "Cái" : initialProduct.unit
                 priceText = initialProduct.price > 0 ? "\(Int(initialProduct.price))" : ""
             }
         }
+    }
+
+    private func saveProduct() {
+        var updated = initialProduct
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.name = cleanName.isEmpty ? "Sản phẩm mới" : cleanName
+        updated.descriptionText = desc.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanUnit = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.unit = cleanUnit.isEmpty ? "Cái" : cleanUnit
+        updated.price = previewPrice
+        onSave(updated)
+        dismiss()
     }
 }
 
@@ -907,6 +1074,7 @@ private struct DebtEditorSheet: View {
                     TextField("Tên khách hàng", text: $debt.customerName)
                     TextField("Số điện thoại", text: $debt.customerPhone)
                         .keyboardType(.phonePad)
+                    TextField("Địa chỉ khách hàng", text: $debt.customerAddress)
                     TextField("Mô tả nội dung nợ", text: $debt.descriptionText)
                     TextField("Số tiền nợ (VNĐ)", text: $amountText)
                         .keyboardType(.numberPad)
@@ -945,6 +1113,9 @@ private struct DebtEditorSheet: View {
                 CustomerPickerSheet(store: store) { cust in
                     debt.customerName = cust.name
                     debt.customerPhone = cust.phone
+                    if !cust.address.isEmpty {
+                        debt.customerAddress = cust.address
+                    }
                 }
             }
         }
