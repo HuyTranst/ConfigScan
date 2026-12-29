@@ -469,6 +469,9 @@ private struct IPScanCompareResult {
     let newlyOnline: [Int]
     let newlyOffline: [Int]
     let unchangedOnlineCount: Int
+    var newlyOnlineKinds: [Int: ScannedDeviceKind]
+    var newlyOnlineDevices: [Int: LANDevice]
+    var probingOctets: Set<Int>
 }
 
 private struct InspectedHostTarget: Identifiable {
@@ -824,7 +827,7 @@ struct IPScanningResultView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: "arrow.up.circle.fill")
                         .foregroundColor(occupiedColor)
@@ -837,10 +840,63 @@ struct IPScanningResultView: View {
                         .font(.system(size: 12.5))
                         .foregroundColor(ImouTheme.c41TextSecondary)
                 } else {
-                    Text(result.newlyOnline.map { "\(prefix).\($0)" }.joined(separator: ", "))
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundColor(ImouTheme.c40TextPrimary)
-                        .textSelection(.enabled)
+                    VStack(spacing: 8) {
+                        ForEach(result.newlyOnline, id: \.self) { octet in
+                            let ip = "\(prefix).\(octet)"
+                            let kind = result.newlyOnlineKinds[octet] ?? .other
+                            let dev = result.newlyOnlineDevices[octet]
+                            let isProbing = result.probingOctets.contains(octet)
+
+                            Button {
+                                inspectedTarget = InspectedHostTarget(
+                                    ip: ip,
+                                    kind: kind,
+                                    initialDevice: dev
+                                )
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: kind.iconName)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .foregroundColor(kind.tintColor)
+                                        Text(ip)
+                                            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                                            .foregroundColor(ImouTheme.c40TextPrimary)
+                                        Spacer()
+                                        if isProbing {
+                                            ProgressView()
+                                                .scaleEffect(0.75)
+                                        } else {
+                                            Text(kind.rawValue)
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundColor(kind.tintColor)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(Capsule().fill(kind.bgColor))
+                                        }
+                                    }
+
+                                    Text("Tên: \(dev?.displayName ?? (isProbing ? "Đang lấy tên..." : kind.rawValue))")
+                                        .font(.system(size: 12))
+                                        .foregroundColor(ImouTheme.c40TextPrimary)
+
+                                    HStack(spacing: 12) {
+                                        Text("SN: \(dev?.serialNo.isEmpty == false ? dev!.serialNo : "—")")
+                                        Text("MAC: \(dev?.mac.isEmpty == false ? dev!.mac : "—")")
+                                    }
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundColor(ImouTheme.c41TextSecondary)
+                                }
+                                .padding(10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .fill(ImouTheme.c54Background)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
 
@@ -900,13 +956,48 @@ struct IPScanningResultView: View {
         let newlyOffline = older.occupiedOctets.subtracting(newer.occupiedOctets).sorted()
         let unchanged = older.occupiedOctets.intersection(newer.occupiedOctets).count
 
+        var devicesMap: [Int: LANDevice] = [:]
+        var kindsMap: [Int: ScannedDeviceKind] = [:]
+        var needProbe: [Int] = []
+        for oct in newlyOnline {
+            if let dev = newer.discoveredDevices[oct] {
+                devicesMap[oct] = dev
+                kindsMap[oct] = (dev.brand == .imou) ? .imou : .dahua
+            } else {
+                kindsMap[oct] = newer.deviceKinds[oct] ?? .other
+                needProbe.append(oct)
+            }
+        }
+
         compareResult = IPScanCompareResult(
             olderIndex: older.index,
             newerIndex: newer.index,
             newlyOnline: newlyOnline,
             newlyOffline: newlyOffline,
-            unchangedOnlineCount: unchanged
+            unchangedOnlineCount: unchanged,
+            newlyOnlineKinds: kindsMap,
+            newlyOnlineDevices: devicesMap,
+            probingOctets: Set(needProbe)
         )
+
+        for oct in needProbe {
+            let ip = "\(prefix).\(oct)"
+            Task.detached(priority: .userInitiated) {
+                let fetched = DHDiscoverService.probeSingleDevice(ip: ip, timeoutSec: 1.0)
+                await MainActor.run {
+                    guard var current = compareResult,
+                          current.olderIndex == older.index,
+                          current.newerIndex == newer.index else { return }
+                    current.probingOctets.remove(oct)
+                    if let dev = fetched {
+                        current.newlyOnlineDevices[oct] = dev
+                        current.newlyOnlineKinds[oct] = (dev.brand == .imou) ? .imou : .dahua
+                    }
+                    compareResult = current
+                }
+            }
+        }
+
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             withAnimation {
                 proxy.scrollTo("compareResultBottom", anchor: .bottom)

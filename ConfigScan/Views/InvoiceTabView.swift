@@ -368,7 +368,7 @@ struct InvoiceTabView: View {
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 3) {
                                     Toggle(isOn: Binding(
-                                        get: { debt.isPaid },
+                                        get: { !debt.isPaid },
                                         set: { _ in
                                             pendingToggleDebt = debt
                                         }
@@ -377,8 +377,8 @@ struct InvoiceTabView: View {
                                     }
                                     .toggleStyle(.switch)
                                     .labelsHidden()
-                                    .tint(.green)
-                                    Text("← Còn nợ | Hết nợ →")
+                                    .tint(.red)
+                                    Text("← Hết nợ | Còn nợ →")
                                         .font(.system(size: 10, weight: .medium))
                                         .foregroundColor(.secondary)
                                 }
