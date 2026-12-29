@@ -357,25 +357,31 @@ struct InvoiceTabView: View {
                 List {
                     ForEach(filteredDebts) { debt in
                         VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 10) {
+                            HStack(alignment: .center, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(debt.customerName.isEmpty ? "Khách lẻ" : debt.customerName)
                                         .font(.system(size: 15, weight: .bold))
-                                    Text(debt.isPaid ? "Đã hết nợ" : "Đang còn nợ")
+                                    Text(debt.isPaid ? "Trạng thái: Đã hết nợ" : "Trạng thái: Đang còn nợ")
                                         .font(.caption.bold())
                                         .foregroundColor(debt.isPaid ? .green : .red)
                                 }
                                 Spacer()
-                                Toggle(isOn: Binding(
-                                    get: { debt.isPaid },
-                                    set: { _ in
-                                        pendingToggleDebt = debt
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Toggle(isOn: Binding(
+                                        get: { debt.isPaid },
+                                        set: { _ in
+                                            pendingToggleDebt = debt
+                                        }
+                                    )) {
+                                        EmptyView()
                                     }
-                                )) {
-                                    EmptyView()
+                                    .toggleStyle(.switch)
+                                    .labelsHidden()
+                                    .tint(.green)
+                                    Text("← Còn nợ | Hết nợ →")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundColor(.secondary)
                                 }
-                                .labelsHidden()
-                                .tint(.green)
                             }
 
                             HStack {

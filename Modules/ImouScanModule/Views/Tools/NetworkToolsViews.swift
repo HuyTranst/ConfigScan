@@ -133,6 +133,7 @@ final class IPGridScannerController: ObservableObject {
     @Published var discoveredDevices: [Int: LANDevice] = [:]
     @Published var scannedCount: Int = 0
     @Published var isScanning: Bool = false
+    @Published var completedScanToken: UUID?
 
     private let lock = NSLock()
     private var cancelled = false
@@ -218,8 +219,14 @@ final class IPGridScannerController: ObservableObject {
             }
 
             group.wait()
+            self.lock.lock()
+            let wasCancelled = self.cancelled
+            self.lock.unlock()
             DispatchQueue.main.async {
                 self.isScanning = false
+                if !wasCancelled {
+                    self.completedScanToken = UUID()
+                }
             }
         }
     }
@@ -446,17 +453,45 @@ struct ScannedHostDetailSheet: View {
     }
 }
 
+private struct IPScanSnapshot: Identifiable {
+    let id = UUID()
+    let index: Int
+    let timestamp: Date
+    let prefix: String
+    let occupiedOctets: Set<Int>
+    let deviceKinds: [Int: ScannedDeviceKind]
+    let discoveredDevices: [Int: LANDevice]
+}
+
+private struct IPScanCompareResult {
+    let olderIndex: Int
+    let newerIndex: Int
+    let newlyOnline: [Int]
+    let newlyOffline: [Int]
+    let unchangedOnlineCount: Int
+}
+
+private struct InspectedHostTarget: Identifiable {
+    let id = UUID()
+    let ip: String
+    let kind: ScannedDeviceKind
+    let initialDevice: LANDevice?
+}
+
 struct IPScanningResultView: View {
     let prefix: String
     let startOctet: Int
     let endOctet: Int
 
     @StateObject private var controller = IPGridScannerController()
-    @State private var hideOffline: Bool = false
-    @State private var inspectedOctet: Int?
+    @State private var hideOffline: Bool = true
+    @State private var inspectedTarget: InspectedHostTarget?
+    @State private var scanHistory: [IPScanSnapshot] = []
+    @State private var selectedSnapshotIDs: [UUID] = []
+    @State private var compareResult: IPScanCompareResult?
 
     private var allOctets: [Int] { Array(startOctet...endOctet) }
-    private var displayedOctets: [Int] {
+    private var liveDisplayedOctets: [Int] {
         hideOffline ? allOctets.filter { controller.occupiedOctets.contains($0) } : allOctets
     }
     private var occupiedCount: Int { controller.occupiedOctets.count }
@@ -465,164 +500,416 @@ struct IPScanningResultView: View {
     private let occupiedColor = Color(hex: 0x13C69A)
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
 
+    private var timeFormatter: DateFormatter {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                // Panel thống kê giống statusPanel trong IpScanningScreen
-                HStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(occupiedCount)")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(occupiedColor)
-                        Text("IP đã dùng")
-                            .font(.system(size: 14))
-                            .foregroundColor(ImouTheme.c40TextPrimary)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 14) {
+                    // Panel thống kê lần quét hiện tại
+                    HStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(occupiedCount)")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundColor(occupiedColor)
+                            Text("IP đã dùng")
+                                .font(.system(size: 14))
+                                .foregroundColor(ImouTheme.c40TextPrimary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Rectangle()
+                            .fill(ImouTheme.dividerColor)
+                            .frame(width: 0.5, height: 40)
+                            .padding(.horizontal, 14)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("\(freeCount)")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundColor(ImouTheme.c40TextPrimary)
+                            Text("IP khả dụng")
+                                .font(.system(size: 14))
+                                .foregroundColor(ImouTheme.c40TextPrimary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
 
-                    Rectangle()
-                        .fill(ImouTheme.dividerColor)
-                        .frame(width: 0.5, height: 40)
-                        .padding(.horizontal, 14)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("\(freeCount)")
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(ImouTheme.c40TextPrimary)
-                        Text("IP khả dụng")
-                            .font(.system(size: 14))
-                            .foregroundColor(ImouTheme.c40TextPrimary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(16)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
-
-                if controller.isScanning {
-                    HStack(spacing: 10) {
-                        ProgressView(value: Double(controller.scannedCount), total: Double(max(1, allOctets.count)))
-                            .tint(occupiedColor)
-                        Text("\(min(controller.scannedCount, allOctets.count))/\(allOctets.count)")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(ImouTheme.c41TextSecondary)
-                    }
-                    .padding(.horizontal, 4)
-                }
-
-                // Chú thích Icon (Imou / Dahua / Router / Khác)
-                HStack(spacing: 14) {
-                    legendItem(.imou)
-                    legendItem(.dahua)
-                    legendItem(.router)
-                    legendItem(.other)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
-
-                // Bảng lưới 7 cột hiển thị đủ 255 ô + nút Ẩn IP offline
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 10) {
-                        Text("\(prefix).X")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(ImouTheme.c40TextPrimary)
-
-                        Spacer()
-
-                        Button {
-                            hideOffline.toggle()
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: hideOffline ? "eye.slash.fill" : "eye.fill")
-                                    .font(.system(size: 11))
-                                Text(hideOffline ? "Hiện tất cả" : "Ẩn IP offline")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundColor(hideOffline ? .white : ImouTheme.primaryBlue)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(
-                                Capsule().fill(hideOffline ? ImouTheme.primaryBlue : ImouTheme.primaryBlue.opacity(0.12))
-                            )
+                    // Chú thích Icon + nút Ẩn/Hiện IP offline + Quét lại + So sánh
+                    VStack(spacing: 10) {
+                        HStack(spacing: 14) {
+                            legendItem(.imou)
+                            legendItem(.dahua)
+                            legendItem(.router)
+                            legendItem(.other)
+                            Spacer()
                         }
 
-                        if !controller.isScanning {
-                            Button("Quét lại") {
-                                controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
-                            }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(occupiedColor)
-                        }
-                    }
+                        Divider()
 
-                    if displayedOctets.isEmpty {
-                        Text("Chưa có IP nào đang hoạt động.")
-                            .font(.system(size: 13))
-                            .foregroundColor(ImouTheme.c41TextSecondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 20)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 6) {
-                            ForEach(displayedOctets, id: \.self) { octet in
-                                let isOccupied = controller.occupiedOctets.contains(octet)
-                                let kind = controller.deviceKinds[octet] ?? .other
-                                Button {
-                                    if isOccupied {
-                                        inspectedOctet = octet
-                                    }
-                                } label: {
-                                    VStack(spacing: 2) {
-                                        if isOccupied {
-                                            Image(systemName: kind.iconName)
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundColor(kind.tintColor)
-                                        }
-                                        Text("\(octet)")
-                                            .font(.system(size: 12, weight: isOccupied ? .bold : .medium))
-                                            .foregroundColor(isOccupied ? kind.tintColor : ImouTheme.c41TextSecondary)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 44)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .fill(isOccupied ? kind.bgColor : ImouTheme.c54Background)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6)
-                                            .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
-                                    )
+                        HStack(spacing: 8) {
+                            Button {
+                                hideOffline.toggle()
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: hideOffline ? "eye.slash.fill" : "eye.fill")
+                                        .font(.system(size: 11))
+                                    Text(hideOffline ? "Đang ẩn offline" : "Đang hiện tất cả")
+                                        .font(.system(size: 12, weight: .semibold))
                                 }
-                                .buttonStyle(.plain)
+                                .foregroundColor(hideOffline ? .white : ImouTheme.primaryBlue)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(
+                                    Capsule().fill(hideOffline ? ImouTheme.primaryBlue : ImouTheme.primaryBlue.opacity(0.12))
+                                )
+                            }
+
+                            Spacer()
+
+                            if selectedSnapshotIDs.count == 2 {
+                                Button {
+                                    runCompare(proxy: proxy)
+                                } label: {
+                                    Label("So sánh (2)", systemImage: "arrow.left.arrow.right")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(ImouTheme.imouOrange))
+                                }
+                            } else if scanHistory.count >= 2 {
+                                Text("Tick 2 list để so sánh")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(ImouTheme.c41TextSecondary)
+                            }
+
+                            if !controller.isScanning {
+                                Button {
+                                    controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
+                                } label: {
+                                    Label("Quét lại", systemImage: "arrow.clockwise")
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(occupiedColor))
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+
+                    // Danh sách các lần quét đã hoàn thành (cũ ở trên, mới thêm ở dưới)
+                    ForEach(scanHistory) { snap in
+                        snapshotCard(snap)
+                    }
+
+                    // Khung đang quét live (hiển thị bên dưới các list cũ khi đang quét)
+                    if controller.isScanning || scanHistory.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text(controller.isScanning
+                                     ? "Đang quét Lần #\(scanHistory.count + 1) (\(prefix).X)…"
+                                     : "Lần quét #\(scanHistory.count + 1) (\(prefix).X)")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundColor(ImouTheme.c40TextPrimary)
+                                Spacer()
+                                if controller.isScanning {
+                                    Text("\(min(controller.scannedCount, allOctets.count))/\(allOctets.count)")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundColor(ImouTheme.c41TextSecondary)
+                                }
+                            }
+
+                            if controller.isScanning {
+                                ProgressView(value: Double(controller.scannedCount), total: Double(max(1, allOctets.count)))
+                                    .tint(occupiedColor)
+                            }
+
+                            if liveDisplayedOctets.isEmpty {
+                                Text(controller.isScanning ? "Đang tìm IP hoạt động..." : "Chưa có IP nào đang hoạt động.")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(ImouTheme.c41TextSecondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 16)
+                            } else {
+                                octetGrid(
+                                    octets: liveDisplayedOctets,
+                                    occupiedSet: controller.occupiedOctets,
+                                    kinds: controller.deviceKinds,
+                                    devices: controller.discoveredDevices
+                                )
+                            }
+                        }
+                        .padding(15)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+                    }
+
+                    // Kết quả so sánh 2 lần quét (luôn nằm ở dưới cùng)
+                    if let result = compareResult {
+                        compareResultCard(result)
+                            .id("compareResultBottom")
+                    }
                 }
-                .padding(15)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
         }
         .background(ImouTheme.c54Background.ignoresSafeArea())
         .navigationTitle(controller.isScanning ? "Đang quét…" : "Kết quả quét IP")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
+            if scanHistory.isEmpty && !controller.isScanning {
+                controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
+            }
         }
         .onDisappear {
             controller.stop()
         }
-        .sheet(isPresented: Binding(
-            get: { inspectedOctet != nil },
-            set: { if !$0 { inspectedOctet = nil } }
-        )) {
-            if let oct = inspectedOctet {
-                ScannedHostDetailSheet(
-                    ip: "\(prefix).\(oct)",
-                    kind: controller.deviceKinds[oct] ?? .other,
-                    initialDevice: controller.discoveredDevices[oct]
+        .onChange(of: controller.completedScanToken) { token in
+            guard token != nil else { return }
+            let newSnapshot = IPScanSnapshot(
+                index: scanHistory.count + 1,
+                timestamp: Date(),
+                prefix: prefix,
+                occupiedOctets: controller.occupiedOctets,
+                deviceKinds: controller.deviceKinds,
+                discoveredDevices: controller.discoveredDevices
+            )
+            scanHistory.append(newSnapshot)
+        }
+        .sheet(item: $inspectedTarget) { target in
+            ScannedHostDetailSheet(
+                ip: target.ip,
+                kind: target.kind,
+                initialDevice: target.initialDevice
+            )
+        }
+    }
+
+    private func snapshotCard(_ snap: IPScanSnapshot) -> some View {
+        let isSelected = selectedSnapshotIDs.contains(snap.id)
+        let displayed = hideOffline ? allOctets.filter { snap.occupiedOctets.contains($0) } : allOctets
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Button {
+                    toggleSnapshotSelection(snap.id)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isSelected ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 18))
+                            .foregroundColor(isSelected ? ImouTheme.imouOrange : ImouTheme.c41TextSecondary)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Lần quét #\(snap.index) • \(timeFormatter.string(from: snap.timestamp))")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(ImouTheme.c40TextPrimary)
+                            Text("\(snap.prefix).X • \(snap.occupiedOctets.count) IP hoạt động")
+                                .font(.system(size: 12))
+                                .foregroundColor(occupiedColor)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                if isSelected {
+                    Text("Đã chọn")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(ImouTheme.imouOrange)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(ImouTheme.imouOrange.opacity(0.14)))
+                }
+            }
+
+            if displayed.isEmpty {
+                Text("Không có IP nào hoạt động trong lần quét này.")
+                    .font(.system(size: 13))
+                    .foregroundColor(ImouTheme.c41TextSecondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            } else {
+                octetGrid(
+                    octets: displayed,
+                    occupiedSet: snap.occupiedOctets,
+                    kinds: snap.deviceKinds,
+                    devices: snap.discoveredDevices
                 )
+            }
+        }
+        .padding(15)
+        .background(
+            RoundedRectangle(cornerRadius: 10)
+                .fill(Color.white)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(isSelected ? ImouTheme.imouOrange : Color.clear, lineWidth: 1.5)
+                )
+        )
+    }
+
+    private func octetGrid(
+        octets: [Int],
+        occupiedSet: Set<Int>,
+        kinds: [Int: ScannedDeviceKind],
+        devices: [Int: LANDevice]
+    ) -> some View {
+        LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(octets, id: \.self) { octet in
+                let isOccupied = occupiedSet.contains(octet)
+                let kind = kinds[octet] ?? .other
+                Button {
+                    if isOccupied {
+                        inspectedTarget = InspectedHostTarget(
+                            ip: "\(prefix).\(octet)",
+                            kind: kind,
+                            initialDevice: devices[octet]
+                        )
+                    }
+                } label: {
+                    VStack(spacing: 2) {
+                        if isOccupied {
+                            Image(systemName: kind.iconName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(kind.tintColor)
+                        }
+                        Text("\(octet)")
+                            .font(.system(size: 12, weight: isOccupied ? .bold : .medium))
+                            .foregroundColor(isOccupied ? kind.tintColor : ImouTheme.c41TextSecondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(isOccupied ? kind.bgColor : ImouTheme.c54Background)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func compareResultCard(_ result: IPScanCompareResult) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("Kết quả so sánh: Lần #\(result.olderIndex) → Lần #\(result.newerIndex)", systemImage: "arrow.left.arrow.right.circle.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundColor(ImouTheme.primaryBlue)
+                Spacer()
+                Button("Đóng") {
+                    compareResult = nil
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(ImouTheme.c41TextSecondary)
+            }
+
+            Text("Vẫn hoạt động bình thường: \(result.unchangedOnlineCount) IP")
+                .font(.system(size: 12))
+                .foregroundColor(ImouTheme.c41TextSecondary)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .foregroundColor(occupiedColor)
+                    Text("IP mới vừa hoạt động (\(result.newlyOnline.count))")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(occupiedColor)
+                }
+                if result.newlyOnline.isEmpty {
+                    Text("Không có IP nào mới hoạt động.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(ImouTheme.c41TextSecondary)
+                } else {
+                    Text(result.newlyOnline.map { "\(prefix).\($0)" }.joined(separator: ", "))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundColor(ImouTheme.c40TextPrimary)
+                        .textSelection(.enabled)
+                }
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundColor(ImouTheme.c30Error)
+                    Text("IP vừa offline (\(result.newlyOffline.count))")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundColor(ImouTheme.c30Error)
+                }
+                if result.newlyOffline.isEmpty {
+                    Text("Không có IP nào bị offline.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(ImouTheme.c41TextSecondary)
+                } else {
+                    Text(result.newlyOffline.map { "\(prefix).\($0)" }.joined(separator: ", "))
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundColor(ImouTheme.c30Error)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .stroke(ImouTheme.primaryBlue.opacity(0.35), lineWidth: 1.5)
+                )
+        )
+    }
+
+    private func toggleSnapshotSelection(_ id: UUID) {
+        if let idx = selectedSnapshotIDs.firstIndex(of: id) {
+            selectedSnapshotIDs.remove(at: idx)
+        } else {
+            if selectedSnapshotIDs.count >= 2 {
+                selectedSnapshotIDs.removeFirst()
+            }
+            selectedSnapshotIDs.append(id)
+        }
+    }
+
+    private func runCompare(proxy: ScrollViewProxy) {
+        let picked = scanHistory
+            .filter { selectedSnapshotIDs.contains($0.id) }
+            .sorted { $0.index < $1.index }
+        guard picked.count == 2 else { return }
+        let older = picked[0]
+        let newer = picked[1]
+
+        let newlyOnline = newer.occupiedOctets.subtracting(older.occupiedOctets).sorted()
+        let newlyOffline = older.occupiedOctets.subtracting(newer.occupiedOctets).sorted()
+        let unchanged = older.occupiedOctets.intersection(newer.occupiedOctets).count
+
+        compareResult = IPScanCompareResult(
+            olderIndex: older.index,
+            newerIndex: newer.index,
+            newlyOnline: newlyOnline,
+            newlyOffline: newlyOffline,
+            unchangedOnlineCount: unchanged
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation {
+                proxy.scrollTo("compareResultBottom", anchor: .bottom)
             }
         }
     }
