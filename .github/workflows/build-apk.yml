@@ -1,0 +1,65 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build ConfigScan.apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Debug APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: |
+          APK_PATH=$(find android/app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "Error: APK not found!"
+            exit 1
+          fi
+          cp "$APK_PATH" ConfigScan.apk
+          ls -lh ConfigScan.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ConfigScan-Android-APK
+          path: ConfigScan.apk
+
+      - name: Attach APK to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}-android
+          name: ConfigScan v1.0.${{ github.run_number }} (Android APK)
+          body: |
+            Bản build tự động **ConfigScan** cho **Android** (`ConfigScan.apk`) với đầy đủ 5 tab giống bản iOS:
+            - **ConfigTool**
+            - **Imou Scan** (bao gồm Quét IP, So sánh, Check BH)
+            - **Tùy chỉnh tên miền** (Set DDNS)
+            - **Hóa Đơn / Báo Giá / Công Nợ**
+            - **Cài Đặt**
+          files: ConfigScan.apk
+          draft: false
+          prerelease: false
