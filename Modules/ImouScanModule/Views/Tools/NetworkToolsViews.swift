@@ -353,6 +353,20 @@ final class IPGridScannerController: ObservableObject {
     }
 }
 
+private enum ScannedHostOpDestination: Identifiable {
+    case modifyIP
+    case changePort
+    case warrantyCheck
+
+    var id: String {
+        switch self {
+        case .modifyIP: return "modifyIP"
+        case .changePort: return "changePort"
+        case .warrantyCheck: return "warrantyCheck"
+        }
+    }
+}
+
 struct ScannedHostDetailSheet: View {
     let ip: String
     let kind: ScannedDeviceKind
@@ -361,9 +375,39 @@ struct ScannedHostDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var device: LANDevice?
     @State private var isProbing: Bool = false
+    @State private var adminPassword: String = ""
+    @State private var showPassword: Bool = false
+    @State private var copiedBanner: String?
+    @State private var activeOp: ScannedHostOpDestination?
+    @State private var showRebootConfirm: Bool = false
+    @State private var isRebooting: Bool = false
+    @State private var opStatusMsg: String?
+
+    private var resolvedDevice: LANDevice {
+        if let dev = device { return dev }
+        return LANDevice(
+            id: "\(ip)_manual",
+            brand: kind == .imou ? .imou : .dahua,
+            ip: ip,
+            subnetMask: "255.255.255.0",
+            gateway: "",
+            dhcpEnabled: false,
+            mac: "",
+            serialNo: "",
+            deviceType: kind.rawValue,
+            machineName: kind.rawValue,
+            deviceClass: "IPC",
+            version: "",
+            httpPort: 80,
+            tcpPort: 37777,
+            isInitialized: true,
+            initVal: 0,
+            channelCount: 1
+        )
+    }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 Section("Trạng thái") {
                     HStack(spacing: 12) {
@@ -377,14 +421,32 @@ struct ScannedHostDetailSheet: View {
                         }
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ip)
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 17, weight: .bold, design: .monospaced))
                                 .foregroundColor(ImouTheme.c40TextPrimary)
+                                .textSelection(.enabled)
                             Text("Loại thiết bị: \(kind.rawValue)")
                                 .font(.system(size: 13))
                                 .foregroundColor(kind.tintColor)
                         }
+                        Spacer()
+                        Button {
+                            copyValue(ip, label: "IP")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 15))
+                                .foregroundColor(ImouTheme.primaryBlue)
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding(.vertical, 4)
+                }
+
+                if let copiedBanner {
+                    Section {
+                        Label(copiedBanner, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.green)
+                    }
                 }
 
                 if isProbing {
@@ -407,6 +469,20 @@ struct ScannedHostDetailSheet: View {
                         if !dev.version.isEmpty {
                             detailRow("Phiên bản", dev.version)
                         }
+                        Button {
+                            let summary = """
+                            Tên: \(dev.displayName)
+                            Hãng: \(dev.brand.rawValue)
+                            SN: \(dev.serialNo)
+                            MAC: \(dev.mac.isEmpty ? "—" : dev.mac)
+                            IP: \(dev.ip)
+                            """
+                            copyValue(summary, label: "toàn bộ thông số")
+                        } label: {
+                            Label("Sao chép toàn bộ thông số", systemImage: "doc.on.doc.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(ImouTheme.primaryBlue)
+                        }
                     }
                 } else if kind == .imou || kind == .dahua {
                     Section {
@@ -415,16 +491,88 @@ struct ScannedHostDetailSheet: View {
                             .foregroundColor(ImouTheme.c41TextSecondary)
                     }
                 }
+
+                Section("Mật khẩu đăng nhập thiết bị") {
+                    HStack(spacing: 8) {
+                        if showPassword {
+                            TextField("Mật khẩu thiết bị (mặc định admin)", text: $adminPassword)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        } else {
+                            SecureField("Mật khẩu thiết bị (mặc định admin)", text: $adminPassword)
+                        }
+                        Button {
+                            showPassword.toggle()
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Section("Thao tác nhanh") {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        quickActionButton("Set DDNS", icon: "globe", color: Color(hex: 0x0284C7)) {
+                            NotificationCenter.default.post(
+                                name: Notification.Name("ConfigScan.OpenDDNSWithDevice"),
+                                object: nil,
+                                userInfo: [
+                                    "ip": resolvedDevice.ip,
+                                    "port": resolvedDevice.httpPort,
+                                    "username": "admin",
+                                    "password": adminPassword
+                                ]
+                            )
+                            dismiss()
+                        }
+
+                        quickActionButton("Change IP", icon: "network", color: ImouTheme.primaryBlue) {
+                            activeOp = .modifyIP
+                        }
+
+                        quickActionButton("Change Port", icon: "arrow.triangle.2.circlepath", color: Color(hex: 0x8B5CF6)) {
+                            activeOp = .changePort
+                        }
+
+                        quickActionButton(isRebooting ? "Đang Reboot..." : "Reboot", icon: "power", color: ImouTheme.imouOrange) {
+                            showRebootConfirm = true
+                        }
+
+                        quickActionButton("Check BH", icon: "checkmark.seal.fill", color: Color(hex: 0x13C69A)) {
+                            activeOp = .warrantyCheck
+                        }
+                    }
+                    .padding(.vertical, 4)
+
+                    if let opStatusMsg {
+                        Text(opStatusMsg)
+                            .font(.system(size: 13))
+                            .foregroundColor(ImouTheme.primaryBlue)
+                    }
+                }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Chi tiết IP")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Đóng") { dismiss() }
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Ẩn bàn phím") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
             }
             .onAppear {
                 device = initialDevice
+                if adminPassword.isEmpty,
+                   let saved = UserDefaults.standard.string(forKey: "ConfigScan.DefaultPassword"),
+                   !saved.isEmpty {
+                    adminPassword = saved
+                }
                 if device == nil && (kind == .imou || kind == .dahua) {
                     isProbing = true
                     Task.detached(priority: .userInitiated) {
@@ -436,11 +584,39 @@ struct ScannedHostDetailSheet: View {
                     }
                 }
             }
+            .sheet(item: $activeOp) { op in
+                NavigationStack {
+                    switch op {
+                    case .modifyIP:
+                        DeviceModifyIPView(
+                            devices: [resolvedDevice],
+                            password: adminPassword,
+                            onDone: { activeOp = nil }
+                        )
+                    case .changePort:
+                        DevicePortConfigView(
+                            device: resolvedDevice,
+                            password: adminPassword,
+                            rpc: nil
+                        )
+                    case .warrantyCheck:
+                        ImouWarrantyCheckView(initialSN: device?.serialNo ?? "")
+                    }
+                }
+            }
+            .alert("Khởi động lại thiết bị?", isPresented: $showRebootConfirm) {
+                Button("Hủy", role: .cancel) {}
+                Button("Khởi động lại", role: .destructive) {
+                    Task { await performReboot() }
+                }
+            } message: {
+                Text("Thiết bị \(ip) sẽ tạm ngắt kết nối khoảng 30–60 giây.")
+            }
         }
     }
 
     private func detailRow(_ title: String, _ value: String) -> some View {
-        HStack {
+        HStack(spacing: 8) {
             Text(title)
                 .foregroundColor(ImouTheme.c41TextSecondary)
             Spacer()
@@ -448,8 +624,62 @@ struct ScannedHostDetailSheet: View {
                 .foregroundColor(ImouTheme.c40TextPrimary)
                 .fontWeight(.medium)
                 .textSelection(.enabled)
+            if !value.isEmpty && value != "—" {
+                Button {
+                    copyValue(value, label: title)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 13))
+                        .foregroundColor(ImouTheme.primaryBlue)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .font(.system(size: 14))
+    }
+
+    private func quickActionButton(_ title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 13.5, weight: .bold))
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(color))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func copyValue(_ value: String, label: String) {
+        UIPasteboard.general.string = value
+        copiedBanner = "Đã sao chép \(label): \(value)"
+    }
+
+    private func performReboot() async {
+        isRebooting = true
+        opStatusMsg = "Đang gửi lệnh khởi động lại tới \(ip)..."
+        do {
+            let session = try await DahuaRPC2Client.shared.login(
+                ip: resolvedDevice.ip,
+                port: resolvedDevice.httpPort,
+                username: "admin",
+                password: adminPassword
+            )
+            try await DahuaRPC2Client.shared.reboot(rpc: session)
+            await MainActor.run {
+                opStatusMsg = "Đã gửi lệnh Reboot thành công tới \(ip)."
+                isRebooting = false
+            }
+        } catch {
+            await MainActor.run {
+                opStatusMsg = "Lỗi Reboot: \(error.localizedDescription)"
+                isRebooting = false
+            }
+        }
     }
 }
 
@@ -492,6 +722,7 @@ struct IPScanningResultView: View {
     @State private var scanHistory: [IPScanSnapshot] = []
     @State private var selectedSnapshotIDs: [UUID] = []
     @State private var compareResult: IPScanCompareResult?
+    @State private var borderSpin: Bool = false
 
     private var allOctets: [Int] { Array(startOctet...endOctet) }
     private var liveDisplayedOctets: [Int] {
@@ -670,6 +901,9 @@ struct IPScanningResultView: View {
         .navigationTitle(controller.isScanning ? "Đang quét…" : "Kết quả quét IP")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
+                borderSpin = true
+            }
             if scanHistory.isEmpty && !controller.isScanning {
                 controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
             }
@@ -798,8 +1032,27 @@ struct IPScanningResultView: View {
                             .fill(isOccupied ? kind.bgColor : ImouTheme.c54Background)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
+                        Group {
+                            if isOccupied && (kind == .imou || kind == .dahua) {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .strokeBorder(
+                                        AngularGradient(
+                                            gradient: Gradient(colors: [
+                                                kind.tintColor,
+                                                kind.tintColor.opacity(0.15),
+                                                .white,
+                                                kind.tintColor
+                                            ]),
+                                            center: .center,
+                                            angle: .degrees(borderSpin ? 360 : 0)
+                                        ),
+                                        lineWidth: 2
+                                    )
+                            } else {
+                                RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
+                            }
+                        }
                     )
                 }
                 .buttonStyle(.plain)
