@@ -267,23 +267,42 @@ final class LocalInvoiceStore: ObservableObject {
         invoices.removeAll { $0.id == id }
     }
 
-    private func saveCustomerFromInvoice(_ record: LocalInvoiceRecord) {
-        let name = record.customerName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let phone = record.customerPhone.trimmingCharacters(in: .whitespacesAndNewlines)
-        let address = record.customerAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty || !phone.isEmpty else { return }
+    func saveCustomerDirect(name: String, phone: String, address: String, jobTitle: String) {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPhone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanJob = jobTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty || !cleanPhone.isEmpty else { return }
 
         if let idx = customers.firstIndex(where: {
-            (!phone.isEmpty && $0.phone == phone) || (!name.isEmpty && $0.name.caseInsensitiveCompare(name) == .orderedSame)
+            (!cleanPhone.isEmpty && $0.phone == cleanPhone) ||
+            (!cleanName.isEmpty && $0.name.caseInsensitiveCompare(cleanName) == .orderedSame)
         }) {
-            customers[idx].name = name.isEmpty ? customers[idx].name : name
-            customers[idx].phone = phone.isEmpty ? customers[idx].phone : phone
-            if !address.isEmpty { customers[idx].address = address }
-            if !record.jobTitle.isEmpty { customers[idx].lastJobTitle = record.jobTitle }
+            customers[idx].name = cleanName.isEmpty ? customers[idx].name : cleanName
+            customers[idx].phone = cleanPhone.isEmpty ? customers[idx].phone : cleanPhone
+            if !cleanAddress.isEmpty { customers[idx].address = cleanAddress }
+            if !cleanJob.isEmpty { customers[idx].lastJobTitle = cleanJob }
             customers[idx].updatedAt = Date()
         } else {
-            customers.insert(SavedCustomer(name: name.isEmpty ? "Khách lẻ" : name, phone: phone, address: address, lastJobTitle: record.jobTitle), at: 0)
+            customers.insert(
+                SavedCustomer(
+                    name: cleanName.isEmpty ? "Khách lẻ" : cleanName,
+                    phone: cleanPhone,
+                    address: cleanAddress,
+                    lastJobTitle: cleanJob
+                ),
+                at: 0
+            )
         }
+    }
+
+    private func saveCustomerFromInvoice(_ record: LocalInvoiceRecord) {
+        saveCustomerDirect(
+            name: record.customerName,
+            phone: record.customerPhone,
+            address: record.customerAddress,
+            jobTitle: record.jobTitle
+        )
     }
 
     func deleteCustomer(id: UUID) {

@@ -446,6 +446,7 @@ private struct InvoiceEditorSheet: View {
     @State private var showCustomerPicker: Bool = false
     @State private var showPreviewSheet: Bool = false
     @State private var isReordering: Bool = false
+    @State private var customerSavedBanner: String?
 
     init(store: LocalInvoiceStore, initialRecord: LocalInvoiceRecord, onSave: @escaping (LocalInvoiceRecord) -> Void) {
         self.store = store
@@ -469,18 +470,81 @@ private struct InvoiceEditorSheet: View {
 
                 Section {
                     if !store.customers.isEmpty {
-                        Button {
-                            showCustomerPicker = true
-                        } label: {
-                            Label("Chọn khách hàng đã lưu (\(store.customers.count))", systemImage: "person.crop.circle.badge.checkmark")
-                                .font(.subheadline.bold())
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Chọn nhanh khách cũ đã lưu:")
+                                    .font(.caption.bold())
+                                    .foregroundColor(.secondary)
+                                Spacer()
+                                Button("Xem tất cả (\(store.customers.count))") {
+                                    showCustomerPicker = true
+                                }
+                                .font(.caption.bold())
+                            }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(store.customers) { cust in
+                                        let isCurrent = !record.customerName.isEmpty &&
+                                            cust.name.caseInsensitiveCompare(record.customerName) == .orderedSame
+                                        Button {
+                                            record.customerName = cust.name
+                                            record.customerPhone = cust.phone
+                                            if !cust.address.isEmpty {
+                                                record.customerAddress = cust.address
+                                            }
+                                            if record.jobTitle.isEmpty {
+                                                record.jobTitle = cust.lastJobTitle
+                                            }
+                                        } label: {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(cust.name)
+                                                    .font(.caption.bold())
+                                                    .foregroundColor(isCurrent ? .white : .primary)
+                                                if !cust.phone.isEmpty {
+                                                    Text(cust.phone)
+                                                        .font(.caption2)
+                                                        .foregroundColor(isCurrent ? .white.opacity(0.85) : .secondary)
+                                                }
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(isCurrent ? Color.blue : Color(.systemGray6))
+                                            .cornerRadius(8)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
                         }
+                        .padding(.vertical, 2)
                     }
                     TextField("Tên khách hàng", text: $record.customerName)
                     TextField("Số điện thoại khách hàng", text: $record.customerPhone)
                         .keyboardType(.phonePad)
                     TextField("Địa chỉ khách hàng", text: $record.customerAddress)
                     TextField("Nội dung công việc", text: $record.jobTitle)
+
+                    Button {
+                        store.saveCustomerDirect(
+                            name: record.customerName,
+                            phone: record.customerPhone,
+                            address: record.customerAddress,
+                            jobTitle: record.jobTitle
+                        )
+                        customerSavedBanner = "Đã lưu thông tin khách hàng vào danh bạ!"
+                    } label: {
+                        Label("Lưu thông tin khách", systemImage: "person.badge.plus")
+                            .font(.subheadline.bold())
+                            .foregroundColor(.blue)
+                    }
+                    .disabled(record.customerName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                              record.customerPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    if let customerSavedBanner {
+                        Text(customerSavedBanner)
+                            .font(.caption.bold())
+                            .foregroundColor(.green)
+                    }
                 } header: {
                     Text("Thông tin khách hàng (tự động lưu)")
                 }

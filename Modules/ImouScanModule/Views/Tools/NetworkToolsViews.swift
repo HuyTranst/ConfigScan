@@ -161,7 +161,11 @@ final class IPGridScannerController: ObservableObject {
             guard let self else { return }
 
             // 1. Gửi broadcast DHIP 37810 song song để nhận diện ngay Imou / Dahua
-            self.probeDhipBroadcast(prefix: prefix)
+            group.enter()
+            queue.async {
+                defer { group.leave() }
+                self.probeDhipBroadcast(prefix: prefix)
+            }
 
             // 2. Quét từng IP trên toàn dải bằng TCP non-blocking + phân loại Router/Camera/Other
             for octet in totalRange {
@@ -186,15 +190,17 @@ final class IPGridScannerController: ObservableObject {
                     let alive = Self.isHostAliveFast(ip: ip)
 
                     if alive {
-                        // Thử hỏi DHIP unicast nếu chưa có thông tin camera tại octet này
+                        // Luôn thử hỏi DHIP unicast/broadcast để lấy Tên, SN, MAC và nhận diện Dahua/Imou chính xác
                         var foundDev: LANDevice? = nil
-                        if Self.tcpProbeAlive(ip: ip, port: 37777, timeoutMs: 150) || Self.tcpProbeAlive(ip: ip, port: 80, timeoutMs: 150) {
-                            foundDev = DHDiscoverService.probeSingleDevice(ip: ip, timeoutSec: 0.45)
+                        if octet != 1 && octet != 254 {
+                            foundDev = DHDiscoverService.probeSingleDevice(ip: ip, timeoutSec: 0.85)
                         }
 
                         let detectedKind: ScannedDeviceKind
                         if let dev = foundDev {
                             detectedKind = (dev.brand == .imou) ? .imou : .dahua
+                        } else if Self.isPortStrictlyOpen(ip: ip, port: 37777, timeoutMs: 240) {
+                            detectedKind = .dahua
                         } else if Self.isLikelyRouter(ip: ip, octet: octet) {
                             detectedKind = .router
                         } else {
@@ -207,7 +213,7 @@ final class IPGridScannerController: ObservableObject {
                             if let dev = foundDev {
                                 self.discoveredDevices[octet] = dev
                                 self.deviceKinds[octet] = (dev.brand == .imou) ? .imou : .dahua
-                            } else if self.deviceKinds[octet] == nil {
+                            } else if self.deviceKinds[octet] == nil || (self.deviceKinds[octet] == .other && detectedKind != .other) {
                                 self.deviceKinds[octet] = detectedKind
                             }
                         }
@@ -241,6 +247,16 @@ final class IPGridScannerController: ObservableObject {
         }
     }
 
+    func clearAll() {
+        stop()
+        DispatchQueue.main.async {
+            self.occupiedOctets = []
+            self.deviceKinds = [:]
+            self.discoveredDevices = [:]
+            self.scannedCount = 0
+        }
+    }
+
     private func probeDhipBroadcast(prefix: String) {
         let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard sock >= 0 else { return }
@@ -248,29 +264,58 @@ final class IPGridScannerController: ObservableObject {
 
         var yes: Int32 = 1
         setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &yes, socklen_t(MemoryLayout<Int32>.size))
         var tv = timeval(tv_sec: 0, tv_usec: 350_000)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        let pkt = DHDiscoverService.buildDhipSearchPacket()
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = UInt16(37810).bigEndian
-        inet_pton(AF_INET, "\(prefix).255", &addr.sin_addr)
-
-        pkt.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            _ = withUnsafePointer(to: &addr) {
+        var bindAddr = sockaddr_in()
+        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        bindAddr.sin_family = sa_family_t(AF_INET)
+        bindAddr.sin_port = UInt16(37810).bigEndian
+        bindAddr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let bindRes = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                bind(sock, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if bindRes != 0 {
+            bindAddr.sin_port = 0
+            _ = withUnsafePointer(to: &bindAddr) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
-                    sendto(sock, base, pkt.count, 0, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    bind(sock, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
+
+        let pkt = DHDiscoverService.buildDhipSearchPacket()
+        let targets = ["\(prefix).255", "255.255.255.255", "239.255.255.251"]
+        for target in targets {
+            var addr = sockaddr_in()
+            addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            addr.sin_family = sa_family_t(AF_INET)
+            addr.sin_port = UInt16(37810).bigEndian
+            inet_pton(AF_INET, target, &addr.sin_addr)
+
+            pkt.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return }
+                _ = withUnsafePointer(to: &addr) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                        sendto(sock, base, pkt.count, 0, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
                 }
             }
         }
 
         let localInfo = NetworkInterfaceHelper.currentWiFiInfo()
-        var buf = [UInt8](repeating: 0, count: 4096)
-        let deadline = Date().addingTimeInterval(1.2)
+        var buf = [UInt8](repeating: 0, count: 8192)
+        let deadline = Date().addingTimeInterval(2.5)
         while Date() < deadline {
+            self.lock.lock()
+            let aborted = self.cancelled
+            self.lock.unlock()
+            if aborted { break }
+
             var sender = sockaddr_in()
             var len = socklen_t(MemoryLayout<sockaddr_in>.size)
             let n = withUnsafeMutablePointer(to: &sender) {
@@ -315,6 +360,41 @@ final class IPGridScannerController: ObservableObject {
             }
         }
         return false
+    }
+
+    private static func isPortStrictlyOpen(ip: String, port: UInt16, timeoutMs: Int32) -> Bool {
+        let sock = socket(AF_INET, SOCK_STREAM, 0)
+        guard sock >= 0 else { return false }
+        defer { close(sock) }
+
+        let flags = fcntl(sock, F_GETFL, 0)
+        _ = fcntl(sock, F_SETFL, flags | O_NONBLOCK)
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        guard inet_pton(AF_INET, ip, &addr.sin_addr) == 1 else {
+            return false
+        }
+
+        let res = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+
+        if res == 0 { return true }
+        if errno != EINPROGRESS { return false }
+
+        var pfd = pollfd(fd: sock, events: Int16(POLLOUT), revents: 0)
+        let pollRes = poll(&pfd, 1, timeoutMs)
+        if pollRes <= 0 { return false }
+
+        var soError: Int32 = 0
+        var len = socklen_t(MemoryLayout<Int32>.size)
+        getsockopt(sock, SOL_SOCKET, SO_ERROR, &soError, &len)
+        return soError == 0
     }
 
     private static func tcpProbeAlive(ip: String, port: UInt16, timeoutMs: Int32) -> Bool {
@@ -750,6 +830,7 @@ struct IPScanningResultView: View {
 
     @StateObject private var controller = IPGridScannerController()
     @State private var hideOffline: Bool = true
+    @State private var onlyCameras: Bool = false
     @State private var inspectedTarget: InspectedHostTarget?
     @State private var scanHistory: [IPScanSnapshot] = []
     @State private var selectedSnapshotIDs: [UUID] = []
@@ -757,7 +838,21 @@ struct IPScanningResultView: View {
 
     private var allOctets: [Int] { Array(startOctet...endOctet) }
     private var liveDisplayedOctets: [Int] {
-        hideOffline ? allOctets.filter { controller.occupiedOctets.contains($0) } : allOctets
+        filterOctets(
+            occupiedSet: controller.occupiedOctets,
+            kinds: controller.deviceKinds
+        )
+    }
+
+    private func filterOctets(occupiedSet: Set<Int>, kinds: [Int: ScannedDeviceKind]) -> [Int] {
+        if onlyCameras {
+            return allOctets.filter { oct in
+                guard occupiedSet.contains(oct) else { return false }
+                let k = kinds[oct] ?? .other
+                return k == .imou || k == .dahua
+            }
+        }
+        return hideOffline ? allOctets.filter { occupiedSet.contains($0) } : allOctets
     }
     private var occupiedCount: Int { controller.occupiedOctets.count }
     private var freeCount: Int { max(0, allOctets.count - occupiedCount) }
@@ -819,55 +914,94 @@ struct IPScanningResultView: View {
 
                         Divider()
 
-                        HStack(spacing: 8) {
-                            Button {
-                                hideOffline.toggle()
-                            } label: {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Button {
+                                    hideOffline.toggle()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: hideOffline ? "eye.slash.fill" : "eye.fill")
+                                            .font(.system(size: 11))
+                                        Text(hideOffline ? "Đang ẩn offline" : "Hiện tất cả")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                    }
+                                    .foregroundColor(hideOffline ? .white : ImouTheme.primaryBlue)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule().fill(hideOffline ? ImouTheme.primaryBlue : ImouTheme.primaryBlue.opacity(0.12))
+                                    )
+                                }
+
                                 HStack(spacing: 5) {
-                                    Image(systemName: hideOffline ? "eye.slash.fill" : "eye.fill")
-                                        .font(.system(size: 11))
-                                    Text(hideOffline ? "Đang ẩn offline" : "Đang hiện tất cả")
-                                        .font(.system(size: 12, weight: .semibold))
+                                    Toggle("Chỉ camera", isOn: $onlyCameras)
+                                        .toggleStyle(.switch)
+                                        .labelsHidden()
+                                        .scaleEffect(0.75)
+                                        .frame(width: 38, height: 22)
+                                        .tint(ImouTheme.imouOrange)
+                                    Text("Chỉ camera")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundColor(onlyCameras ? ImouTheme.imouOrange : ImouTheme.c40TextPrimary)
                                 }
-                                .foregroundColor(hideOffline ? .white : ImouTheme.primaryBlue)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
                                 .background(
-                                    Capsule().fill(hideOffline ? ImouTheme.primaryBlue : ImouTheme.primaryBlue.opacity(0.12))
+                                    Capsule().fill(onlyCameras ? ImouTheme.imouOrange.opacity(0.14) : ImouTheme.c54Background)
                                 )
-                            }
-
-                            Spacer()
-
-                            if selectedSnapshotIDs.count == 2 {
-                                Button {
-                                    runCompare(proxy: proxy)
-                                } label: {
-                                    Label("So sánh (2)", systemImage: "arrow.left.arrow.right")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Capsule().fill(ImouTheme.imouOrange))
+                                .onTapGesture {
+                                    onlyCameras.toggle()
                                 }
-                            } else if scanHistory.count >= 2 {
-                                Text("Tick 2 list để so sánh")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundColor(ImouTheme.c41TextSecondary)
-                            }
 
-                            if !controller.isScanning {
-                                Button {
-                                    controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
-                                } label: {
-                                    Label("Quét lại", systemImage: "arrow.clockwise")
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .background(Capsule().fill(occupiedColor))
+                                if !scanHistory.isEmpty || !controller.occupiedOctets.isEmpty {
+                                    Button {
+                                        scanHistory.removeAll()
+                                        selectedSnapshotIDs.removeAll()
+                                        compareResult = nil
+                                        controller.clearAll()
+                                    } label: {
+                                        Label("Xóa hết", systemImage: "trash")
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundColor(ImouTheme.c30Error)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Capsule().fill(ImouTheme.c30Error.opacity(0.12)))
+                                    }
+                                }
+
+                                if selectedSnapshotIDs.count == 2 {
+                                    Button {
+                                        runCompare(proxy: proxy)
+                                    } label: {
+                                        Label("So sánh (2)", systemImage: "arrow.left.arrow.right")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Capsule().fill(ImouTheme.imouOrange))
+                                    }
+                                }
+
+                                if !controller.isScanning {
+                                    Button {
+                                        controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
+                                    } label: {
+                                        Label("Quét lại", systemImage: "arrow.clockwise")
+                                            .font(.system(size: 11.5, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Capsule().fill(occupiedColor))
+                                    }
                                 }
                             }
+                        }
+
+                        if scanHistory.count >= 2 && selectedSnapshotIDs.count < 2 {
+                            Text("Tick 2 danh sách bên dưới rồi bấm \"So sánh (2)\"")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(ImouTheme.c41TextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .padding(.horizontal, 14)
@@ -972,7 +1106,7 @@ struct IPScanningResultView: View {
 
     private func snapshotCard(_ snap: IPScanSnapshot) -> some View {
         let isSelected = selectedSnapshotIDs.contains(snap.id)
-        let displayed = hideOffline ? allOctets.filter { snap.occupiedOctets.contains($0) } : allOctets
+        let displayed = filterOctets(occupiedSet: snap.occupiedOctets, kinds: snap.deviceKinds)
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {

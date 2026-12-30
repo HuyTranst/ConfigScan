@@ -313,12 +313,34 @@ final class DHDiscoverService: ObservableObject {
 
         var yes: Int32 = 1
         setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(sock, SOL_SOCKET, SO_REUSEPORT, &yes, socklen_t(MemoryLayout<Int32>.size))
         var tv = timeval(tv_sec: 0, tv_usec: 350_000)
         setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
+        var bindAddr = sockaddr_in()
+        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        bindAddr.sin_family = sa_family_t(AF_INET)
+        bindAddr.sin_port = UInt16(37810).bigEndian
+        bindAddr.sin_addr.s_addr = INADDR_ANY.bigEndian
+        let bindRes = withUnsafePointer(to: &bindAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                bind(sock, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if bindRes != 0 {
+            bindAddr.sin_port = 0
+            _ = withUnsafePointer(to: &bindAddr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                    bind(sock, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                }
+            }
+        }
 
         let packet = buildDhipSearchPacket()
         sendUDP(packet: packet, to: ip, port: 37810, sock: sock)
         sendUDP(packet: packet, to: "255.255.255.255", port: 37810, sock: sock)
+        sendUDP(packet: packet, to: "239.255.255.251", port: 37810, sock: sock)
 
         let localInfo = NetworkInterfaceHelper.currentWiFiInfo()
         var buffer = [UInt8](repeating: 0, count: 8192)
