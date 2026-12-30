@@ -64,7 +64,7 @@ struct IPScannerView: View {
                     }
                     .padding(20)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .applyScrollBounceBasedOnSize()
                 .background(ImouTheme.c54Background)
 
                 Button("Bắt đầu quét") {
@@ -712,6 +712,17 @@ private struct InspectedHostTarget: Identifiable {
     let initialDevice: LANDevice?
 }
 
+private extension View {
+    @ViewBuilder
+    func applyScrollBounceBasedOnSize() -> some View {
+        if #available(iOS 16.4, *) {
+            self.scrollBounceBehavior(.basedOnSize)
+        } else {
+            self
+        }
+    }
+}
+
 private struct RainbowSpinningBorder: View {
     @State private var angle: Double = 0
     private let rainbowColors: [Color] = [
@@ -932,7 +943,7 @@ struct IPScanningResultView: View {
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .applyScrollBounceBasedOnSize()
             }
         }
         .background(ImouTheme.c54Background.ignoresSafeArea())
