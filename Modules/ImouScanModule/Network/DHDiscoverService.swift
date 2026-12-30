@@ -341,6 +341,8 @@ final class DHDiscoverService: ObservableObject {
         sendUDP(packet: packet, to: ip, port: 37810, sock: sock)
         sendUDP(packet: packet, to: "255.255.255.255", port: 37810, sock: sock)
         sendUDP(packet: packet, to: "239.255.255.251", port: 37810, sock: sock)
+        usleep(90_000)
+        sendUDP(packet: packet, to: ip, port: 37810, sock: sock)
 
         let localInfo = NetworkInterfaceHelper.currentWiFiInfo()
         var buffer = [UInt8](repeating: 0, count: 8192)
@@ -539,17 +541,48 @@ final class DHDiscoverService: ObservableObject {
 
         let lowerVendor = vendor.lowercased()
         let lowerModel = (deviceType + " " + machineName).lowercased()
+        // Kiểm tra Imou trước để tránh nhận nhầm camera Imou sang Dahua
+        let isExplicitDahua = lowerModel.contains("dh-ipc-") ||
+                              lowerModel.contains("dh-hac-") ||
+                              lowerModel.contains("ipc-hfw") ||
+                              lowerModel.contains("ipc-hdw") ||
+                              lowerModel.contains("hac-") ||
+                              lowerModel.contains("xvr") ||
+                              lowerModel.contains("nvr") ||
+                              lowerModel.contains("dvr")
         let isImou = lowerVendor.contains("lechange") ||
                      lowerVendor.contains("imou") ||
                      lowerVendor == "lc" ||
+                     lowerModel.contains("imou") ||
                      lowerModel.hasPrefix("ipc-a") ||
                      lowerModel.hasPrefix("ipc-c") ||
                      lowerModel.hasPrefix("ipc-f") ||
                      lowerModel.hasPrefix("ipc-s") ||
+                     lowerModel.hasPrefix("ipc-k") ||
+                     lowerModel.hasPrefix("ipc-t") ||
+                     lowerModel.hasPrefix("ipc-d") ||
+                     lowerModel.hasPrefix("ipc-g") ||
                      lowerModel.contains("ranger") ||
                      lowerModel.contains("cruiser") ||
                      lowerModel.contains("cue") ||
-                     lowerModel.contains("bullet")
+                     lowerModel.contains("bullet") ||
+                     lowerModel.contains("turret") ||
+                     lowerModel.contains("rex") ||
+                     lowerModel.contains("cell") ||
+                     lowerModel.contains("versa") ||
+                     lowerModel.contains("knight") ||
+                     lowerModel.contains("looc") ||
+                     (!isExplicitDahua && (
+                         lowerModel.contains("a22") || lowerModel.contains("a32") ||
+                         lowerModel.contains("a42") || lowerModel.contains("a52") ||
+                         lowerModel.contains("c22") || lowerModel.contains("c32") ||
+                         lowerModel.contains("f22") || lowerModel.contains("f32") ||
+                         lowerModel.contains("f42") || lowerModel.contains("f52") ||
+                         lowerModel.contains("s21") || lowerModel.contains("s22") ||
+                         lowerModel.contains("s31") || lowerModel.contains("s41") ||
+                         lowerModel.contains("s51") || lowerModel.contains("s7") ||
+                         lowerModel.contains("k7") || lowerModel.contains("gk2")
+                     ))
 
         let sameSubnet = NetworkInterfaceHelper.isSameSubnet(
             ip1: ip,

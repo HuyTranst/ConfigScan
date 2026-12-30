@@ -482,15 +482,23 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             // Header cố định không bị trôi
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val imouCount = liveOccupied.count { liveKinds[it] == ScannedDeviceKind.IMOU }
+                val dahuaCount = liveOccupied.count { liveKinds[it] == ScannedDeviceKind.DAHUA }
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${liveOccupied.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AppColors.SuccessGreen)
-                            Text("IP đã dùng", fontSize = 12.sp)
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${liveOccupied.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AppColors.SuccessGreen)
+                                Text("IP đã dùng", fontSize = 12.sp)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${255 - liveOccupied.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("IP khả dụng", fontSize = 12.sp)
+                            }
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${255 - liveOccupied.size}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("IP khả dụng", fontSize = 12.sp)
+                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Tổng số camera: ${imouCount + dahuaCount}", fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Imou: $imouCount • Dahua: $dahuaCount", fontSize = 12.sp, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -510,7 +518,7 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                             ) {
                                 Icon(if (hideOffline) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, modifier = Modifier.size(14.dp), tint = if (hideOffline) Color.White else AppColors.PrimaryBlue)
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (hideOffline) "Đang ẩn offline" else "Hiện tất cả", fontSize = 11.sp, color = if (hideOffline) Color.White else AppColors.PrimaryBlue)
+                                Text(if (hideOffline) "On" else "On/Off", fontSize = 11.sp, color = if (hideOffline) Color.White else AppColors.PrimaryBlue)
                             }
 
                             Row(
@@ -526,7 +534,7 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AppColors.ImouOrange)
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("Chỉ camera", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (onlyCameras) AppColors.ImouOrange else AppColors.TextPrimary)
+                                Text("Camera", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (onlyCameras) AppColors.ImouOrange else AppColors.TextPrimary)
                             }
 
                             if (scanHistory.isNotEmpty() || liveOccupied.isNotEmpty()) {

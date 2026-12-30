@@ -856,6 +856,13 @@ struct IPScanningResultView: View {
     }
     private var occupiedCount: Int { controller.occupiedOctets.count }
     private var freeCount: Int { max(0, allOctets.count - occupiedCount) }
+    private var imouCameraCount: Int {
+        controller.occupiedOctets.filter { controller.deviceKinds[$0] == .imou }.count
+    }
+    private var dahuaCameraCount: Int {
+        controller.occupiedOctets.filter { controller.deviceKinds[$0] == .dahua }.count
+    }
+    private var totalCameraCount: Int { imouCameraCount + dahuaCameraCount }
 
     private let occupiedColor = Color(hex: 0x13C69A)
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
@@ -872,31 +879,48 @@ struct IPScanningResultView: View {
                 // Header cố định phía trên (không bị trôi lên trôi xuống)
                 VStack(spacing: 10) {
                     // Panel thống kê lần quét hiện tại
-                    HStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(occupiedCount)")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundColor(occupiedColor)
-                            Text("IP đã dùng")
-                                .font(.system(size: 13))
-                                .foregroundColor(ImouTheme.c40TextPrimary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: 8) {
+                        HStack(spacing: 0) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(occupiedCount)")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundColor(occupiedColor)
+                                Text("IP đã dùng")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(ImouTheme.c40TextPrimary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
-                        Rectangle()
-                            .fill(ImouTheme.dividerColor)
-                            .frame(width: 0.5, height: 34)
-                            .padding(.horizontal, 14)
+                            Rectangle()
+                                .fill(ImouTheme.dividerColor)
+                                .frame(width: 0.5, height: 34)
+                                .padding(.horizontal, 14)
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("\(freeCount)")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundColor(ImouTheme.c40TextPrimary)
-                            Text("IP khả dụng")
-                                .font(.system(size: 13))
-                                .foregroundColor(ImouTheme.c40TextPrimary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("\(freeCount)")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .foregroundColor(ImouTheme.c40TextPrimary)
+                                Text("IP khả dụng")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(ImouTheme.c40TextPrimary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Divider()
+
+                        HStack {
+                            Image(systemName: "video.badge.checkmark")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(ImouTheme.imouOrange)
+                            Text("Tổng số camera: \(totalCameraCount)")
+                                .font(.system(size: 13.5, weight: .bold))
+                                .foregroundColor(ImouTheme.c40TextPrimary)
+                            Spacer()
+                            Text("Imou: \(imouCameraCount) • Dahua: \(dahuaCameraCount)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(ImouTheme.c41TextSecondary)
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -922,7 +946,7 @@ struct IPScanningResultView: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: hideOffline ? "eye.slash.fill" : "eye.fill")
                                             .font(.system(size: 11))
-                                        Text(hideOffline ? "Đang ẩn offline" : "Hiện tất cả")
+                                        Text(hideOffline ? "On" : "On/Off")
                                             .font(.system(size: 11.5, weight: .semibold))
                                     }
                                     .foregroundColor(hideOffline ? .white : ImouTheme.primaryBlue)
@@ -934,13 +958,13 @@ struct IPScanningResultView: View {
                                 }
 
                                 HStack(spacing: 5) {
-                                    Toggle("Chỉ camera", isOn: $onlyCameras)
+                                    Toggle("Camera", isOn: $onlyCameras)
                                         .toggleStyle(.switch)
                                         .labelsHidden()
                                         .scaleEffect(0.75)
                                         .frame(width: 38, height: 22)
                                         .tint(ImouTheme.imouOrange)
-                                    Text("Chỉ camera")
+                                    Text("Camera")
                                         .font(.system(size: 11.5, weight: .semibold))
                                         .foregroundColor(onlyCameras ? ImouTheme.imouOrange : ImouTheme.c40TextPrimary)
                                 }

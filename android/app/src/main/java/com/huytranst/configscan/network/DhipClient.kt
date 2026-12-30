@@ -112,17 +112,47 @@ object DhipClient {
 
             val lowerVendor = vendor.lowercase()
             val lowerModel = "$deviceType $machineName".lowercase()
+            val isExplicitDahua = lowerModel.contains("dh-ipc-") ||
+                lowerModel.contains("dh-hac-") ||
+                lowerModel.contains("ipc-hfw") ||
+                lowerModel.contains("ipc-hdw") ||
+                lowerModel.contains("hac-") ||
+                lowerModel.contains("xvr") ||
+                lowerModel.contains("nvr") ||
+                lowerModel.contains("dvr")
             val isImou = lowerVendor.contains("lechange") ||
                 lowerVendor.contains("imou") ||
                 lowerVendor == "lc" ||
+                lowerModel.contains("imou") ||
                 lowerModel.startsWith("ipc-a") ||
                 lowerModel.startsWith("ipc-c") ||
                 lowerModel.startsWith("ipc-f") ||
                 lowerModel.startsWith("ipc-s") ||
+                lowerModel.startsWith("ipc-k") ||
+                lowerModel.startsWith("ipc-t") ||
+                lowerModel.startsWith("ipc-d") ||
+                lowerModel.startsWith("ipc-g") ||
                 lowerModel.contains("ranger") ||
                 lowerModel.contains("cruiser") ||
                 lowerModel.contains("cue") ||
-                lowerModel.contains("bullet")
+                lowerModel.contains("bullet") ||
+                lowerModel.contains("turret") ||
+                lowerModel.contains("rex") ||
+                lowerModel.contains("cell") ||
+                lowerModel.contains("versa") ||
+                lowerModel.contains("knight") ||
+                lowerModel.contains("looc") ||
+                (!isExplicitDahua && (
+                    lowerModel.contains("a22") || lowerModel.contains("a32") ||
+                        lowerModel.contains("a42") || lowerModel.contains("a52") ||
+                        lowerModel.contains("c22") || lowerModel.contains("c32") ||
+                        lowerModel.contains("f22") || lowerModel.contains("f32") ||
+                        lowerModel.contains("f42") || lowerModel.contains("f52") ||
+                        lowerModel.contains("s21") || lowerModel.contains("s22") ||
+                        lowerModel.contains("s31") || lowerModel.contains("s41") ||
+                        lowerModel.contains("s51") || lowerModel.contains("s7") ||
+                        lowerModel.contains("k7") || lowerModel.contains("gk2")
+                    ))
 
             val ipPrefix = ip.split(".").take(3).joinToString(".")
             LANDevice(
@@ -224,6 +254,11 @@ object DhipClient {
                     sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(target), DHIP_PORT))
                 } catch (_: Exception) {
                 }
+            }
+            Thread.sleep(80)
+            try {
+                sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(ip), DHIP_PORT))
+            } catch (_: Exception) {
             }
             val buf = ByteArray(8192)
             val deadline = System.currentTimeMillis() + timeoutMs
