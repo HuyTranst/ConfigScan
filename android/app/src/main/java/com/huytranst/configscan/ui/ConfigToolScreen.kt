@@ -26,7 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clock
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
@@ -429,7 +429,7 @@ fun ConfigToolDeviceDetailScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionTile("Sửa IP", Icons.Default.SettingsEthernet, Color(0xFF0EA5E9), Modifier.weight(1f)) { activeTool = ConfigToolModal.MODIFY_IP }
                         ActionTile("Đổi mật khẩu", Icons.Default.Key, AppColors.WarningOrange, Modifier.weight(1f)) { activeTool = ConfigToolModal.MODIFY_PASS }
-                        ActionTile("Đồng bộ giờ", Icons.Default.Clock, AppColors.SuccessGreen, Modifier.weight(1f)) { activeTool = ConfigToolModal.TIME_SYNC }
+                        ActionTile("Đồng bộ giờ", Icons.Default.AccessTime, AppColors.SuccessGreen, Modifier.weight(1f)) { activeTool = ConfigToolModal.TIME_SYNC }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionTile("Đổi Port", Icons.Default.Router, Color(0xFF8B5CF6), Modifier.weight(1f)) { activeTool = ConfigToolModal.PORT_CONFIG }
