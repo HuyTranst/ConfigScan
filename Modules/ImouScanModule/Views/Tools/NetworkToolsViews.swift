@@ -64,6 +64,7 @@ struct IPScannerView: View {
                     }
                     .padding(20)
                 }
+                .scrollBounceBehavior(.basedOnSize)
                 .background(ImouTheme.c54Background)
 
                 Button("Bắt đầu quét") {
@@ -711,6 +712,34 @@ private struct InspectedHostTarget: Identifiable {
     let initialDevice: LANDevice?
 }
 
+private struct RainbowSpinningBorder: View {
+    @State private var angle: Double = 0
+    private let rainbowColors: [Color] = [
+        .red, .orange, .yellow, .green, .cyan, .blue, .purple, .red
+    ]
+
+    var body: some View {
+        AngularGradient(
+            gradient: Gradient(colors: rainbowColors),
+            center: .center
+        )
+        .frame(width: 96, height: 96)
+        .rotationEffect(.degrees(angle))
+        .mask(
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(lineWidth: 2.5)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+        .allowsHitTesting(false)
+        .onAppear {
+            angle = 0
+            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
+                angle = 360
+            }
+        }
+    }
+}
+
 struct IPScanningResultView: View {
     let prefix: String
     let startOctet: Int
@@ -722,7 +751,6 @@ struct IPScanningResultView: View {
     @State private var scanHistory: [IPScanSnapshot] = []
     @State private var selectedSnapshotIDs: [UUID] = []
     @State private var compareResult: IPScanCompareResult?
-    @State private var borderSpin: Bool = false
 
     private var allOctets: [Int] { Array(startOctet...endOctet) }
     private var liveDisplayedOctets: [Int] {
@@ -742,40 +770,42 @@ struct IPScanningResultView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 14) {
+            VStack(spacing: 10) {
+                // Header cố định phía trên (không bị trôi lên trôi xuống)
+                VStack(spacing: 10) {
                     // Panel thống kê lần quét hiện tại
                     HStack(spacing: 0) {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("\(occupiedCount)")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(.system(size: 20, weight: .semibold))
                                 .foregroundColor(occupiedColor)
                             Text("IP đã dùng")
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundColor(ImouTheme.c40TextPrimary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         Rectangle()
                             .fill(ImouTheme.dividerColor)
-                            .frame(width: 0.5, height: 40)
+                            .frame(width: 0.5, height: 34)
                             .padding(.horizontal, 14)
 
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) {
                             Text("\(freeCount)")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(.system(size: 20, weight: .semibold))
                                 .foregroundColor(ImouTheme.c40TextPrimary)
                             Text("IP khả dụng")
-                                .font(.system(size: 14))
+                                .font(.system(size: 13))
                                 .foregroundColor(ImouTheme.c40TextPrimary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(16)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
 
                     // Chú thích Icon + nút Ẩn/Hiện IP offline + Quét lại + So sánh
-                    VStack(spacing: 10) {
+                    VStack(spacing: 8) {
                         HStack(spacing: 14) {
                             legendItem(.imou)
                             legendItem(.dahua)
@@ -838,72 +868,77 @@ struct IPScanningResultView: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
-
-                    // Danh sách các lần quét đã hoàn thành (cũ ở trên, mới thêm ở dưới)
-                    ForEach(scanHistory) { snap in
-                        snapshotCard(snap)
-                    }
-
-                    // Khung đang quét live (hiển thị bên dưới các list cũ khi đang quét)
-                    if controller.isScanning || scanHistory.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Text(controller.isScanning
-                                     ? "Đang quét Lần #\(scanHistory.count + 1) (\(prefix).X)…"
-                                     : "Lần quét #\(scanHistory.count + 1) (\(prefix).X)")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(ImouTheme.c40TextPrimary)
-                                Spacer()
-                                if controller.isScanning {
-                                    Text("\(min(controller.scannedCount, allOctets.count))/\(allOctets.count)")
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundColor(ImouTheme.c41TextSecondary)
-                                }
-                            }
-
-                            if controller.isScanning {
-                                ProgressView(value: Double(controller.scannedCount), total: Double(max(1, allOctets.count)))
-                                    .tint(occupiedColor)
-                            }
-
-                            if liveDisplayedOctets.isEmpty {
-                                Text(controller.isScanning ? "Đang tìm IP hoạt động..." : "Chưa có IP nào đang hoạt động.")
-                                    .font(.system(size: 13))
-                                    .foregroundColor(ImouTheme.c41TextSecondary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 16)
-                            } else {
-                                octetGrid(
-                                    octets: liveDisplayedOctets,
-                                    occupiedSet: controller.occupiedOctets,
-                                    kinds: controller.deviceKinds,
-                                    devices: controller.discoveredDevices
-                                )
-                            }
-                        }
-                        .padding(15)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
-                    }
-
-                    // Kết quả so sánh 2 lần quét (luôn nằm ở dưới cùng)
-                    if let result = compareResult {
-                        compareResultCard(result)
-                            .id("compareResultBottom")
-                    }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.top, 10)
+
+                // Khu vực danh sách kết quả cuộn độc lập bên dưới
+                ScrollView {
+                    VStack(spacing: 14) {
+                        // Danh sách các lần quét đã hoàn thành (cũ ở trên, mới thêm ở dưới)
+                        ForEach(scanHistory) { snap in
+                            snapshotCard(snap)
+                        }
+
+                        // Khung đang quét live (hiển thị bên dưới các list cũ khi đang quét)
+                        if controller.isScanning || scanHistory.isEmpty {
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack {
+                                    Text(controller.isScanning
+                                         ? "Đang quét Lần #\(scanHistory.count + 1) (\(prefix).X)…"
+                                         : "Lần quét #\(scanHistory.count + 1) (\(prefix).X)")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundColor(ImouTheme.c40TextPrimary)
+                                    Spacer()
+                                    if controller.isScanning {
+                                        Text("\(min(controller.scannedCount, allOctets.count))/\(allOctets.count)")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundColor(ImouTheme.c41TextSecondary)
+                                    }
+                                }
+
+                                if controller.isScanning {
+                                    ProgressView(value: Double(controller.scannedCount), total: Double(max(1, allOctets.count)))
+                                        .tint(occupiedColor)
+                                }
+
+                                if liveDisplayedOctets.isEmpty {
+                                    Text(controller.isScanning ? "Đang tìm IP hoạt động..." : "Chưa có IP nào đang hoạt động.")
+                                        .font(.system(size: 13))
+                                        .foregroundColor(ImouTheme.c41TextSecondary)
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 16)
+                                } else {
+                                    octetGrid(
+                                        octets: liveDisplayedOctets,
+                                        occupiedSet: controller.occupiedOctets,
+                                        kinds: controller.deviceKinds,
+                                        devices: controller.discoveredDevices
+                                    )
+                                }
+                            }
+                            .padding(15)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+                        }
+
+                        // Kết quả so sánh 2 lần quét (luôn nằm ở dưới cùng)
+                        if let result = compareResult {
+                            compareResultCard(result)
+                                .id("compareResultBottom")
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .background(ImouTheme.c54Background.ignoresSafeArea())
         .navigationTitle(controller.isScanning ? "Đang quét…" : "Kết quả quét IP")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            withAnimation(.linear(duration: 1.8).repeatForever(autoreverses: false)) {
-                borderSpin = true
-            }
             if scanHistory.isEmpty && !controller.isScanning {
                 controller.start(prefix: prefix, startOctet: startOctet, endOctet: endOctet)
             }
@@ -1034,20 +1069,7 @@ struct IPScanningResultView: View {
                     .overlay(
                         Group {
                             if isOccupied && (kind == .imou || kind == .dahua) {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .strokeBorder(
-                                        AngularGradient(
-                                            gradient: Gradient(colors: [
-                                                kind.tintColor,
-                                                kind.tintColor.opacity(0.15),
-                                                .white,
-                                                kind.tintColor
-                                            ]),
-                                            center: .center,
-                                            angle: .degrees(borderSpin ? 360 : 0)
-                                        ),
-                                        lineWidth: 2
-                                    )
+                                RainbowSpinningBorder()
                             } else {
                                 RoundedRectangle(cornerRadius: 6)
                                     .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
