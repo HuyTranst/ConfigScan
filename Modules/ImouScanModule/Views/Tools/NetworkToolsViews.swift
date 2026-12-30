@@ -723,31 +723,23 @@ private extension View {
     }
 }
 
-private struct RainbowSpinningBorder: View {
-    @State private var angle: Double = 0
-    private let rainbowColors: [Color] = [
-        .red, .orange, .yellow, .green, .cyan, .blue, .purple, .red
-    ]
+private struct BlinkingStatusDot: View {
+    let color: Color
+    @State private var isGlowing: Bool = false
 
     var body: some View {
-        AngularGradient(
-            gradient: Gradient(colors: rainbowColors),
-            center: .center
-        )
-        .frame(width: 96, height: 96)
-        .rotationEffect(.degrees(angle))
-        .mask(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(lineWidth: 2.5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        )
-        .allowsHitTesting(false)
-        .onAppear {
-            angle = 0
-            withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) {
-                angle = 360
+        Circle()
+            .fill(color)
+            .frame(width: 6.5, height: 6.5)
+            .shadow(color: color.opacity(isGlowing ? 0.9 : 0.2), radius: isGlowing ? 3 : 0.5)
+            .scaleEffect(isGlowing ? 1.25 : 0.85)
+            .opacity(isGlowing ? 1.0 : 0.3)
+            .allowsHitTesting(false)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.65).repeatForever(autoreverses: true)) {
+                    isGlowing = true
+                }
             }
-        }
     }
 }
 
@@ -1078,15 +1070,18 @@ struct IPScanningResultView: View {
                             .fill(isOccupied ? kind.bgColor : ImouTheme.c54Background)
                     )
                     .overlay(
-                        Group {
-                            if isOccupied && (kind == .imou || kind == .dahua) {
-                                RainbowSpinningBorder()
-                            } else {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(isOccupied ? kind.tintColor : ImouTheme.c54Background, lineWidth: 1)
-                            }
-                        }
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(
+                                isOccupied ? kind.tintColor : ImouTheme.c54Background,
+                                lineWidth: (isOccupied && (kind == .imou || kind == .dahua)) ? 1.5 : 1
+                            )
                     )
+                    .overlay(alignment: .topTrailing) {
+                        if isOccupied && (kind == .imou || kind == .dahua) {
+                            BlinkingStatusDot(color: kind.tintColor)
+                                .padding(4)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
