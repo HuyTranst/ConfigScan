@@ -235,13 +235,8 @@ object DhipClient {
         val sock = try {
             DatagramSocket(null).apply {
                 reuseAddress = true
-                broadcast = true
                 soTimeout = 300
-                try {
-                    bind(InetSocketAddress(DHIP_PORT))
-                } catch (_: Exception) {
-                    bind(InetSocketAddress(0))
-                }
+                bind(InetSocketAddress(0))
             }
         } catch (_: Exception) {
             return null
@@ -249,13 +244,11 @@ object DhipClient {
 
         return try {
             val pkt = buildSearchPacket()
-            listOf(ip, "255.255.255.255", "239.255.255.251").forEach { target ->
-                try {
-                    sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(target), DHIP_PORT))
-                } catch (_: Exception) {
-                }
+            try {
+                sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(ip), DHIP_PORT))
+            } catch (_: Exception) {
             }
-            Thread.sleep(80)
+            Thread.sleep(90)
             try {
                 sock.send(DatagramPacket(pkt, pkt.size, InetAddress.getByName(ip), DHIP_PORT))
             } catch (_: Exception) {
@@ -269,7 +262,7 @@ object DhipClient {
                     val data = buf.copyOf(dp.length)
                     val senderIp = dp.address?.hostAddress ?: ""
                     val dev = parseDevice(data, senderIp, local)
-                    if (dev != null && (dev.ip == ip || senderIp == ip)) return dev
+                    if (dev != null && dev.ip == ip) return dev
                 } catch (_: Exception) {
                 }
             }

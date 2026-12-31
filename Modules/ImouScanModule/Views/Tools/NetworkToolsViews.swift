@@ -290,27 +290,36 @@ final class IPGridScannerController: ObservableObject {
 
         let pkt = DHDiscoverService.buildDhipSearchPacket()
         let targets = ["\(prefix).255", "255.255.255.255", "239.255.255.251"]
-        for target in targets {
-            var addr = sockaddr_in()
-            addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-            addr.sin_family = sa_family_t(AF_INET)
-            addr.sin_port = UInt16(37810).bigEndian
-            inet_pton(AF_INET, target, &addr.sin_addr)
+        func sendBatch() {
+            for target in targets {
+                var addr = sockaddr_in()
+                addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+                addr.sin_family = sa_family_t(AF_INET)
+                addr.sin_port = UInt16(37810).bigEndian
+                inet_pton(AF_INET, target, &addr.sin_addr)
 
-            pkt.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress else { return }
-                _ = withUnsafePointer(to: &addr) {
-                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
-                        sendto(sock, base, pkt.count, 0, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                pkt.withUnsafeBytes { raw in
+                    guard let base = raw.baseAddress else { return }
+                    _ = withUnsafePointer(to: &addr) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { ptr in
+                            sendto(sock, base, pkt.count, 0, ptr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
                     }
                 }
             }
         }
+        sendBatch()
+        var secondSent = false
 
         let localInfo = NetworkInterfaceHelper.currentWiFiInfo()
         var buf = [UInt8](repeating: 0, count: 8192)
-        let deadline = Date().addingTimeInterval(2.5)
+        let startAt = Date()
+        let deadline = startAt.addingTimeInterval(2.8)
         while Date() < deadline {
+            if !secondSent && Date().timeIntervalSince(startAt) >= 0.7 {
+                sendBatch()
+                secondSent = true
+            }
             self.lock.lock()
             let aborted = self.cancelled
             self.lock.unlock()
@@ -1079,6 +1088,18 @@ struct IPScanningResultView: View {
                                         devices: controller.discoveredDevices
                                     )
                                 }
+
+                                Divider()
+
+                                HStack {
+                                    Text("Tổng số camera: \(totalCameraCount)")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundColor(ImouTheme.c40TextPrimary)
+                                    Spacer()
+                                    Text("Imou: \(imouCameraCount) • Dahua: \(dahuaCameraCount)")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(ImouTheme.c41TextSecondary)
+                                }
                             }
                             .padding(15)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
@@ -1179,6 +1200,19 @@ struct IPScanningResultView: View {
                     kinds: snap.deviceKinds,
                     devices: snap.discoveredDevices
                 )
+            }
+
+            let snapImou = snap.occupiedOctets.filter { snap.deviceKinds[$0] == .imou }.count
+            let snapDahua = snap.occupiedOctets.filter { snap.deviceKinds[$0] == .dahua }.count
+            Divider()
+            HStack {
+                Text("Tổng số camera: \(snapImou + snapDahua)")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(ImouTheme.c40TextPrimary)
+                Spacer()
+                Text("Imou: \(snapImou) • Dahua: \(snapDahua)")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(ImouTheme.c41TextSecondary)
             }
         }
         .padding(15)

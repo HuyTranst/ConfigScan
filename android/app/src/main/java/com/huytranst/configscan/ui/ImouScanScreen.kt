@@ -642,6 +642,12 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     inspectedTarget = Triple("$prefix.$o", snap.deviceKinds[o] ?: ScannedDeviceKind.OTHER, snap.discoveredDevices[o])
                                 }
                             )
+                            val snapImou = snap.occupiedOctets.count { snap.deviceKinds[it] == ScannedDeviceKind.IMOU }
+                            val snapDahua = snap.occupiedOctets.count { snap.deviceKinds[it] == ScannedDeviceKind.DAHUA }
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tổng số camera: ${snapImou + snapDahua}", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text("Imou: $snapImou • Dahua: $snapDahua", fontSize = 11.5.sp, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
