@@ -136,6 +136,8 @@ object BaoHanhApiService {
         ngayLapDat: String,
         passwordCam: String,
         thoiHanBaoHanh: Int,
+        lat: String,
+        lng: String,
         googleMapLink: String,
         nguoiNhap: String
     ): String = withContext(Dispatchers.IO) {
@@ -148,8 +150,8 @@ object BaoHanhApiService {
             put("ngay_lap_dat", ngayLapDat.trim())
             put("password_cam", passwordCam.trim())
             put("thoi_han_bao_hanh", thoiHanBaoHanh)
-            put("lat", "")
-            put("lng", "")
+            put("lat", lat.trim())
+            put("lng", lng.trim())
             put("google_map_link", googleMapLink.trim())
             put("nguoi_nhap", nguoiNhap)
             put("images", JSONArray())
@@ -209,5 +211,45 @@ object BaoHanhApiService {
                 thoiGianTao = o.optString("thoi_gian_tao", "")
             )
         }
+    }
+
+    fun extractGoogleDriveFileId(rawUrl: String): String? {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return null
+        val p1 = Regex("/d/([a-zA-Z0-9_-]{10,})").find(trimmed)?.groupValues?.getOrNull(1)
+        if (!p1.isNullOrBlank()) return p1
+        return Regex("[?&]id=([a-zA-Z0-9_-]{10,})").find(trimmed)?.groupValues?.getOrNull(1)
+    }
+
+    suspend fun fetchDriveImageBytes(rawUrl: String): ByteArray? = withContext(Dispatchers.IO) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return@withContext null
+        val candidates = mutableListOf<String>()
+        val fileId = extractGoogleDriveFileId(trimmed)
+        if (fileId != null) {
+            candidates.add("https://drive.google.com/thumbnail?id=$fileId&sz=w1600")
+            candidates.add("https://lh3.googleusercontent.com/d/$fileId=w1600")
+            candidates.add("https://drive.google.com/uc?export=view&id=$fileId")
+        }
+        candidates.add(trimmed)
+
+        for (u in candidates) {
+            try {
+                val conn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "Mozilla/5.0")
+                }
+                if (conn.responseCode == 200) {
+                    val bytes = conn.inputStream.readBytes()
+                    if (android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) != null) {
+                        return@withContext bytes
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        null
     }
 }

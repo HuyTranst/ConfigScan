@@ -1,10 +1,22 @@
 package com.huytranst.configscan.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,10 +33,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,13 +68,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.huytranst.configscan.network.BaoHanhApiService
 import com.huytranst.configscan.network.InstallationRecord
 import kotlinx.coroutines.launch
@@ -73,14 +97,17 @@ fun InstallationSearchView(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
-    var subMode by remember { mutableStateOf(0) } // 0: Tìm kiếm, 1: Lưu lắp đặt
+    var subMode by remember { mutableStateOf(0) } // 0: Tìm kiếm, 1: Tạo mới / Sửa
     var searchQuery by remember { mutableStateOf("") }
-    var warrantyFilter by remember { mutableStateOf(0) } // 0: Tất cả, 1: Còn BH, 2: Hết BH
+    var warrantyFilter by remember { mutableStateOf(0) }
     val records = remember { mutableStateListOf<InstallationRecord>() }
     var isLoading by remember { mutableStateOf(false) }
     var listError by remember { mutableStateOf<String?>(null) }
 
-    // Form Tạo / Sửa
+    var detailRecord by remember { mutableStateOf<InstallationRecord?>(null) }
+    var lightboxRequest by remember { mutableStateOf<Triple<String, List<String>, Int>?>(null) }
+
+    // Form Tạo mới / Sửa
     var editingId by remember { mutableStateOf("") }
     var soSN by remember { mutableStateOf("") }
     var tenKhach by remember { mutableStateOf("") }
@@ -90,10 +117,91 @@ fun InstallationSearchView(
     var ngayLapDat by remember { mutableStateOf(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())) }
     var passwordCam by remember { mutableStateOf(vm.defaultPassword) }
     var warrantyMonths by remember { mutableStateOf(24) }
+    var latText by remember { mutableStateOf("") }
+    var lngText by remember { mutableStateOf("") }
     var mapLink by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
     var formBanner by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+
+    @SuppressLint("MissingPermission")
+    fun readCurrentLocation() {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            formError = "Thiết bị không hỗ trợ dịch vụ định vị."
+            return
+        }
+        val providers = lm.getProviders(true)
+        var best: Location? = null
+        for (p in providers) {
+            val l = runCatching { lm.getLastKnownLocation(p) }.getOrNull() ?: continue
+            if (best == null || l.accuracy < best.accuracy) best = l
+        }
+        if (best != null) {
+            val latS = String.format(Locale.US, "%.6f", best.latitude)
+            val lngS = String.format(Locale.US, "%.6f", best.longitude)
+            latText = latS
+            lngText = lngS
+            mapLink = "https://maps.google.com/?q=$latS,$lngS"
+            formBanner = "Đã Check-in vị trí GPS thành công!"
+            formError = null
+        } else {
+            formError = "Chưa lấy được tọa độ GPS. Hãy bật GPS và thử lại."
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val ok = (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true) ||
+            (grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
+        if (ok) readCurrentLocation() else formError = "Bạn chưa cấp quyền Vị trí để Check-in."
+    }
+
+    fun triggerCheckIn() {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fine || coarse) {
+            readCurrentLocation()
+        } else {
+            permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+
+    fun resetForm() {
+        editingId = ""
+        soSN = ""
+        tenKhach = ""
+        diaChi = ""
+        soDienThoai = ""
+        congViec = ""
+        ngayLapDat = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        passwordCam = vm.defaultPassword
+        warrantyMonths = 24
+        latText = ""
+        lngText = ""
+        mapLink = ""
+        formBanner = null
+        formError = null
+    }
+
+    fun startEditing(rec: InstallationRecord) {
+        editingId = rec.id
+        soSN = rec.soSN
+        tenKhach = rec.tenKhachHang
+        diaChi = rec.diaChi
+        soDienThoai = rec.soDienThoai
+        congViec = rec.congViec
+        ngayLapDat = rec.ngayLapDat
+        passwordCam = rec.passwordCam
+        warrantyMonths = rec.thoiHanBaoHanh
+        latText = rec.lat
+        lngText = rec.lng
+        mapLink = rec.googleMapLink
+        formBanner = null
+        formError = null
+        subMode = 1
+    }
 
     fun loadLatest() {
         scope.launch {
@@ -141,7 +249,7 @@ fun InstallationSearchView(
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            listOf("Tìm kiếm", "Lưu lắp đặt").forEachIndexed { idx, label ->
+            listOf("Tìm kiếm", "Tạo mới / Sửa").forEachIndexed { idx, label ->
                 SegmentedButton(
                     selected = subMode == idx,
                     onClick = { subMode = idx },
@@ -168,9 +276,20 @@ fun InstallationSearchView(
                         Icon(Icons.Default.Refresh, "Tải lại")
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf("Tất cả", "Còn BH", "Hết BH").forEachIndexed { idx, label ->
-                        FilterChip(selected = warrantyFilter == idx, onClick = { warrantyFilter = idx }, label = { Text(label, fontSize = 12.sp) })
+                        FilterChip(selected = warrantyFilter == idx, onClick = { warrantyFilter = idx }, label = { Text(label, fontSize = 11.5.sp) })
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            resetForm()
+                            subMode = 1
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessGreen)
+                    ) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(15.dp))
+                        Text(" Tạo mới", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -210,7 +329,11 @@ fun InstallationSearchView(
                 ) {
                     items(filtered, key = { it.id }) { rec ->
                         val (valid, bhLabel) = rec.warrantyInfo()
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { detailRecord = rec }
+                        ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(rec.tenKhachHang.ifBlank { "Khách lẻ" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -227,7 +350,10 @@ fun InstallationSearchView(
                                 Text("SN: ${rec.soSN} • SĐT: ${rec.soDienThoai}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.PrimaryBlue)
                                 if (rec.diaChi.isNotBlank()) Text("Đ/c: ${rec.diaChi}", fontSize = 12.sp, color = AppColors.TextSecondary)
                                 if (rec.congViec.isNotBlank()) Text("Công việc: ${rec.congViec}", fontSize = 12.sp)
-                                Text("Lắp: ${rec.ngayLapDat} • NV: ${rec.nguoiNhap.ifBlank { "—" }}", fontSize = 11.sp, color = AppColors.TextSecondary)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Lắp: ${rec.ngayLapDat} • NV: ${rec.nguoiNhap.ifBlank { "—" }}", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+                                    Text("Xem chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
+                                }
 
                                 Row(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -245,23 +371,15 @@ fun InstallationSearchView(
                                         }
                                     }
                                     if (vm.baoHanhUser?.isAdmin == true) {
-                                        OutlinedButton(onClick = {
-                                            editingId = rec.id
-                                            soSN = rec.soSN
-                                            tenKhach = rec.tenKhachHang
-                                            diaChi = rec.diaChi
-                                            soDienThoai = rec.soDienThoai
-                                            congViec = rec.congViec
-                                            ngayLapDat = rec.ngayLapDat
-                                            passwordCam = rec.passwordCam
-                                            warrantyMonths = rec.thoiHanBaoHanh
-                                            mapLink = rec.googleMapLink
-                                            subMode = 1
-                                        }) { Text("Sửa", fontSize = 11.sp) }
+                                        OutlinedButton(onClick = { startEditing(rec) }) { Text("Sửa", fontSize = 11.sp) }
                                     }
-                                    rec.imageLinks.forEachIndexed { idx, link ->
+                                    rec.imageLinks.forEachIndexed { idx, _ ->
                                         OutlinedButton(onClick = {
-                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+                                            lightboxRequest = Triple(
+                                                rec.tenKhachHang.ifBlank { rec.soSN },
+                                                rec.imageLinks,
+                                                idx
+                                            )
                                         }) {
                                             Icon(Icons.Default.Photo, null, modifier = Modifier.size(14.dp))
                                             Text(" Ảnh ${idx + 1}", fontSize = 11.sp)
@@ -281,7 +399,7 @@ fun InstallationSearchView(
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            if (editingId.isEmpty()) "Thêm khách hàng lắp đặt mới" else "Đang sửa bản ghi (Admin)",
+                            if (editingId.isEmpty()) "Tạo mới khách hàng lắp đặt" else "Đang sửa bản ghi (Admin)",
                             fontWeight = FontWeight.Bold
                         )
                         OutlinedTextField(value = soSN, onValueChange = { soSN = it }, label = { Text("Số SN thiết bị *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -297,7 +415,27 @@ fun InstallationSearchView(
                             }
                         }
                         PasswordOutlinedField(value = passwordCam, onValueChange = { passwordCam = it }, label = "Mật khẩu Camera")
-                        OutlinedTextField(value = mapLink, onValueChange = { mapLink = it }, label = { Text("Link Google Maps (tùy chọn)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = mapLink,
+                                onValueChange = { mapLink = it },
+                                label = { Text("Link Google Maps") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { triggerCheckIn() },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryBlue)
+                            ) {
+                                Icon(Icons.Default.MyLocation, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Check-in", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (latText.isNotBlank() && lngText.isNotBlank()) {
+                            Text("Tọa độ GPS: $latText, $lngText", fontSize = 11.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold)
+                        }
 
                         formBanner?.let { Text(it, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
                         formError?.let { Text(it, color = AppColors.DangerRed, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
@@ -323,12 +461,13 @@ fun InstallationSearchView(
                                             ngayLapDat = ngayLapDat,
                                             passwordCam = passwordCam,
                                             thoiHanBaoHanh = warrantyMonths,
+                                            lat = latText,
+                                            lng = lngText,
                                             googleMapLink = mapLink,
                                             nguoiNhap = vm.baoHanhUser?.tenNhanVien ?: vm.baoHanhUser?.username ?: "Nhân viên"
                                         )
+                                        resetForm()
                                         formBanner = msg
-                                        editingId = ""
-                                        soSN = ""; tenKhach = ""; diaChi = ""; soDienThoai = ""; congViec = ""; mapLink = ""
                                         loadLatest()
                                     } catch (e: Exception) {
                                         formError = e.message ?: "Lỗi lưu dữ liệu."
@@ -339,12 +478,12 @@ fun InstallationSearchView(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (isSaving) "Đang lưu..." else (if (editingId.isEmpty()) "Lưu thông tin lắp đặt" else "Cập nhật thông tin"))
+                            Text(if (isSaving) "Đang lưu..." else (if (editingId.isEmpty()) "Lưu mới lắp đặt" else "Cập nhật thông tin"))
                         }
 
                         if (editingId.isNotEmpty()) {
-                            TextButton(onClick = { editingId = "" }) {
-                                Text("Hủy sửa (Tạo mới)", color = AppColors.DangerRed)
+                            TextButton(onClick = { resetForm() }) {
+                                Text("Hủy sửa (Chuyển sang Tạo mới)", color = AppColors.DangerRed)
                             }
                         }
                     }
@@ -352,4 +491,220 @@ fun InstallationSearchView(
             }
         }
     }
+
+    detailRecord?.let { rec ->
+        InstallationDetailDialog(
+            record = rec,
+            isAdmin = vm.baoHanhUser?.isAdmin == true,
+            onDismiss = { detailRecord = null },
+            onEdit = {
+                detailRecord = null
+                startEditing(rec)
+            },
+            onCreateInvoice = {
+                detailRecord = null
+                onCreateInvoiceFromInstall(rec)
+            },
+            onOpenImage = { idx ->
+                lightboxRequest = Triple(rec.tenKhachHang.ifBlank { rec.soSN }, rec.imageLinks, idx)
+            }
+        )
+    }
+
+    lightboxRequest?.let { (title, urls, startIdx) ->
+        DriveImageLightboxDialog(
+            title = title,
+            urls = urls,
+            startIndex = startIdx,
+            onDismiss = { lightboxRequest = null }
+        )
+    }
+}
+
+@Composable
+private fun InstallationDetailDialog(
+    record: InstallationRecord,
+    isAdmin: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onCreateInvoice: () -> Unit,
+    onOpenImage: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showPass by remember { mutableStateOf(false) }
+    var copiedMsg by remember { mutableStateOf<String?>(null) }
+    val (valid, bhLabel) = record.warrantyInfo()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chi tiết lắp đặt", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                fun copyField(label: String, v: String) {
+                    clipboard.setText(AnnotatedString(v))
+                    copiedMsg = "Đã sao chép $label"
+                }
+
+                DetailCopyRow("Khách hàng", record.tenKhachHang.ifBlank { "Khách lẻ" }) { copyField("Tên", record.tenKhachHang) }
+                DetailCopyRow("SĐT", record.soDienThoai) { copyField("SĐT", record.soDienThoai) }
+                DetailCopyRow("Địa chỉ", record.diaChi) { copyField("Địa chỉ", record.diaChi) }
+                DetailCopyRow("Số SN", record.soSN) { copyField("SN", record.soSN) }
+                DetailCopyRow("Công việc", record.congViec) { copyField("Công việc", record.congViec) }
+                DetailCopyRow("Ngày lắp", record.ngayLapDat) {}
+                Text(bhLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (valid) Color(0xFF15803D) else AppColors.DangerRed)
+
+                if (record.passwordCam.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Pass Cam: ", fontSize = 12.5.sp, color = AppColors.TextSecondary)
+                        Text(if (showPass) record.passwordCam else "••••••", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { showPass = !showPass }, modifier = Modifier.size(26.dp)) {
+                            Icon(if (showPass) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { copyField("Pass Cam", record.passwordCam) }, modifier = Modifier.size(26.dp)) {
+                            Icon(Icons.Default.ContentCopy, null, tint = AppColors.PrimaryBlue, modifier = Modifier.size(15.dp))
+                        }
+                    }
+                }
+
+                if (record.googleMapLink.isNotBlank()) {
+                    OutlinedButton(
+                        onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(record.googleMapLink))) } },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Map, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mở Google Maps", fontSize = 12.sp)
+                    }
+                }
+
+                if (record.imageLinks.isNotEmpty()) {
+                    Text("Hình ảnh (${record.imageLinks.size}) — Chạm để phóng to:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        record.imageLinks.forEachIndexed { idx, url ->
+                            DriveAsyncThumbnailView(url = url, index = idx + 1) {
+                                onOpenImage(idx)
+                            }
+                        }
+                    }
+                }
+
+                copiedMsg?.let { Text(it, fontSize = 11.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold) }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onCreateInvoice, modifier = Modifier.weight(1f)) {
+                        Text("Lập hóa đơn", fontSize = 12.sp)
+                    }
+                    if (isAdmin) {
+                        OutlinedButton(onClick = onEdit, modifier = Modifier.weight(1f)) {
+                            Text("Sửa", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng") } }
+    )
+}
+
+@Composable
+private fun DetailCopyRow(label: String, value: String, onCopy: () -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("$label: ", fontSize = 12.5.sp, color = AppColors.TextSecondary)
+        Text(value.ifBlank { "—" }, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (value.isNotBlank()) {
+            IconButton(onClick = onCopy, modifier = Modifier.size(24.dp)) {
+                Icon(Icons.Default.ContentCopy, "Copy", tint = AppColors.PrimaryBlue, modifier = Modifier.size(13.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DriveAsyncThumbnailView(url: String, index: Int, onClick: () -> Unit) {
+    var bytes by remember(url) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(url) { mutableStateOf(true) }
+
+    LaunchedEffect(url) {
+        loading = true
+        bytes = BaoHanhApiService.fetchDriveImageBytes(url)
+        loading = false
+    }
+
+    Box(
+        modifier = Modifier
+            .size(96.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(AppColors.Background)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Ảnh $index",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+        } else {
+            Text("Ảnh $index", fontSize = 11.sp, color = AppColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun DriveImageLightboxDialog(
+    title: String,
+    urls: List<String>,
+    startIndex: Int,
+    onDismiss: () -> Unit
+) {
+    var idx by remember { mutableStateOf(startIndex.coerceIn(0, maxOf(0, urls.size - 1))) }
+    val currentUrl = urls.getOrNull(idx) ?: ""
+    var bytes by remember(currentUrl) { mutableStateOf<ByteArray?>(null) }
+    var loading by remember(currentUrl) { mutableStateOf(true) }
+
+    LaunchedEffect(currentUrl) {
+        loading = true
+        bytes = if (currentUrl.isNotBlank()) BaoHanhApiService.fetchDriveImageBytes(currentUrl) else null
+        loading = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("$title (${idx + 1}/${urls.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .background(Color.Black, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+                    if (bmp != null) {
+                        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+                    } else if (loading) {
+                        CircularProgressIndicator(color = Color.White)
+                    } else {
+                        Text("Không tải được ảnh từ Google Drive", color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                if (urls.size > 1) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(enabled = idx > 0, onClick = { idx-- }) { Text("← Ảnh trước") }
+                        OutlinedButton(enabled = idx < urls.size - 1, onClick = { idx++ }) { Text("Ảnh sau →") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng") } }
+    )
 }

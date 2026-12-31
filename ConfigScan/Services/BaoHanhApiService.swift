@@ -313,4 +313,47 @@ final class BaoHanhApiService {
         if let n = any as? NSNumber { return n.stringValue }
         return ""
     }
+
+    static func extractGoogleDriveFileId(from rawUrl: String) -> String? {
+        let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let patterns = [
+            "/d/([a-zA-Z0-9_-]{10,})",
+            "[?&]id=([a-zA-Z0-9_-]{10,})"
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               let match = regex.firstMatch(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length)),
+               match.numberOfRanges > 1 {
+                return (trimmed as NSString).substring(with: match.range(at: 1))
+            }
+        }
+        return nil
+    }
+
+    func fetchDriveImage(from rawUrl: String) async -> UIImage? {
+        let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var candidateUrls: [String] = []
+        if let fileId = Self.extractGoogleDriveFileId(from: trimmed) {
+            candidateUrls.append("https://drive.google.com/thumbnail?id=\(fileId)&sz=w1600")
+            candidateUrls.append("https://lh3.googleusercontent.com/d/\(fileId)=w1600")
+            candidateUrls.append("https://drive.google.com/uc?export=view&id=\(fileId)")
+        }
+        candidateUrls.append(trimmed)
+
+        for urlStr in candidateUrls {
+            guard let url = URL(string: urlStr) else { continue }
+            var req = URLRequest(url: url)
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            if let (data, resp) = try? await session.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               http.statusCode == 200,
+               let img = UIImage(data: data) {
+                return img
+            }
+        }
+        return nil
+    }
 }
