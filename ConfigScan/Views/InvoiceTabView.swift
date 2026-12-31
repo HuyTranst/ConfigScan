@@ -4,6 +4,7 @@ import UIKit
 enum InvoiceSectionTab: String, CaseIterable, Identifiable {
     case invoices = "Hóa Đơn / Báo Giá"
     case debts = "Công Nợ"
+    case installSearch = "Lắp Đặt/Tìm Kiếm"
     var id: String { rawValue }
 }
 
@@ -83,12 +84,21 @@ struct InvoiceTabView: View {
 
                 if sectionTab == .invoices {
                     invoiceListBody
-                } else {
+                } else if sectionTab == .debts {
                     debtListBody
+                } else {
+                    InstallationSearchTabView(authStore: BaoHanhAuthStore.shared) { rec in
+                        editingInvoice = LocalInvoiceRecord(
+                            customerName: rec.tenKhachHang,
+                            customerPhone: rec.soDienThoai,
+                            customerAddress: rec.diaChi,
+                            jobTitle: rec.congViec
+                        )
+                    }
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(sectionTab == .invoices ? "Hóa Đơn / Báo Giá" : "Ghi Chú Công Nợ")
+            .navigationTitle(sectionTab.rawValue)
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 store.loadCompany()

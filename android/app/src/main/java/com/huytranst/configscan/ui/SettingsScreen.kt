@@ -143,6 +143,20 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
 
+            vm.baoHanhUser?.let { user ->
+                val expText = java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(user.expiresAtMs))
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Tài khoản: ${user.tenNhanVien} (${if (user.isAdmin) "Admin" else "Nhân viên"})", fontWeight = FontWeight.Bold)
+                        Text("Hết hạn phiên 30 ngày: $expText", fontSize = 12.sp, color = AppColors.TextSecondary)
+                        OutlinedButton(onClick = { vm.logoutBaoHanh() }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Đăng xuất tài khoản", color = AppColors.DangerRed, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = {
                     username = "admin"

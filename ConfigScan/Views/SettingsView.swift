@@ -26,6 +26,7 @@ struct SettingsView: View {
     @State private var companyPhone: String = "0909080119"
     @State private var companySubtitle: String = "Chuyên Lắp Đặt Camera & Hệ Thống Mạng"
     @State private var saveBannerMessage: String?
+    @ObservedObject private var authStore = BaoHanhAuthStore.shared
 
     var body: some View {
         NavigationStack {
@@ -123,6 +124,21 @@ struct SettingsView: View {
                 }
 
                 Section("Thao tác nhanh") {
+                    if let user = authStore.currentUser {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Tài khoản: \(user.tenNhanVien) (\(user.isAdmin ? "Admin" : "Nhân viên"))")
+                                .font(.subheadline.bold())
+                            Text("Hết hạn phiên 30 ngày: \(user.expiresAt.formatted(date: .numeric, time: .shortened))")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Button(role: .destructive) {
+                            authStore.logout()
+                        } label: {
+                            Label("Đăng xuất tài khoản", systemImage: "rectangle.portrait.and.arrow.right")
+                        }
+                    }
+
                     Button(role: .destructive) {
                         resetToFactoryDefaults()
                     } label: {

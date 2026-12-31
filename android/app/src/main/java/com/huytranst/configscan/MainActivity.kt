@@ -30,6 +30,7 @@ import com.huytranst.configscan.ui.ConfigToolScreen
 import com.huytranst.configscan.ui.DdnsScreen
 import com.huytranst.configscan.ui.ImouScanScreen
 import com.huytranst.configscan.ui.InvoiceScreen
+import com.huytranst.configscan.ui.LoginScreen
 import com.huytranst.configscan.ui.MainTab
 import com.huytranst.configscan.ui.MainViewModel
 import com.huytranst.configscan.ui.SettingsScreen
@@ -39,7 +40,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                ConfigScanApp()
+                val vm: MainViewModel = viewModel()
+                val currentUser = vm.baoHanhUser
+                if (currentUser != null && !currentUser.isExpired) {
+                    ConfigScanApp(vm)
+                } else {
+                    LoginScreen(vm)
+                }
             }
         }
     }

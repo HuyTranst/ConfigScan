@@ -78,7 +78,8 @@ import java.util.Collections
 
 private enum class InvoiceSection(val label: String) {
     INVOICES("Hóa Đơn / Báo Giá"),
-    DEBTS("Công Nợ")
+    DEBTS("Công Nợ"),
+    INSTALL_SEARCH("Lắp Đặt/Tìm Kiếm")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -210,7 +211,7 @@ fun InvoiceScreen(vm: MainViewModel) {
                         }
                     }
                 }
-            } else {
+            } else if (section == InvoiceSection.DEBTS) {
                 val totalUnpaid = vm.debts.filter { !it.isPaid }.sumOf { it.debtAmount }
                 Column(modifier = Modifier.background(Color.White).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -291,6 +292,15 @@ fun InvoiceScreen(vm: MainViewModel) {
                             }
                         }
                     }
+                }
+            } else {
+                InstallationSearchView(vm = vm) { rec ->
+                    editingInvoice = LocalInvoiceRecord(
+                        customerName = rec.tenKhachHang,
+                        customerPhone = rec.soDienThoai,
+                        customerAddress = rec.diaChi,
+                        jobTitle = rec.congViec
+                    )
                 }
             }
         }

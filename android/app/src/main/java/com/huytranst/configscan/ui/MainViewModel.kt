@@ -30,6 +30,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val store = LocalStore(app)
 
     var selectedTab by mutableStateOf(MainTab.CONFIG_TOOL)
+    var baoHanhUser by mutableStateOf(store.loadBaoHanhUser())
+
+    fun saveBaoHanhLogin(user: com.huytranst.configscan.network.BaoHanhUser) {
+        baoHanhUser = user
+        store.saveBaoHanhUser(user)
+    }
+
+    fun logoutBaoHanh() {
+        baoHanhUser = null
+        store.saveBaoHanhUser(null)
+    }
 
     // Credentials đồng bộ
     var defaultUsername by mutableStateOf(store.defaultUsername)

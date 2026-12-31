@@ -17,6 +17,39 @@ class LocalStore(context: Context) {
         get() = prefs.getString("defaultPassword", "") ?: ""
         set(value) = prefs.edit().putString("defaultPassword", value).apply()
 
+    fun loadBaoHanhUser(): com.huytranst.configscan.network.BaoHanhUser? {
+        val raw = prefs.getString("bao_hanh_user_v1", null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val user = com.huytranst.configscan.network.BaoHanhUser(
+                username = o.optString("username"),
+                tenNhanVien = o.optString("tenNhanVien"),
+                role = o.optString("role", "user"),
+                loginTimestampMs = o.optLong("loginTimestampMs", 0L)
+            )
+            if (user.username.isBlank() || user.isExpired) {
+                prefs.edit().remove("bao_hanh_user_v1").apply()
+                null
+            } else user
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveBaoHanhUser(user: com.huytranst.configscan.network.BaoHanhUser?) {
+        if (user == null) {
+            prefs.edit().remove("bao_hanh_user_v1").apply()
+        } else {
+            val o = JSONObject().apply {
+                put("username", user.username)
+                put("tenNhanVien", user.tenNhanVien)
+                put("role", user.role)
+                put("loginTimestampMs", user.loginTimestampMs)
+            }
+            prefs.edit().putString("bao_hanh_user_v1", o.toString()).apply()
+        }
+    }
+
     var company: InvoiceCompanySettings
         get() = InvoiceCompanySettings(
             name = prefs.getString("companyName", "QUỐC HUY CAMERA") ?: "QUỐC HUY CAMERA",
