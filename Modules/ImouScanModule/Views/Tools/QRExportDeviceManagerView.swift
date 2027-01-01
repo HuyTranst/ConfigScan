@@ -270,9 +270,14 @@ private enum KBViewQRCodec {
         filter.message = Data(text.utf8)
         filter.correctionLevel = "L"
         guard let outputImage = filter.outputImage else { return nil }
-        let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+        let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
+        let targetSize = CGSize(width: 420, height: 420)
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        return renderer.image { ctx in
+            ctx.cgContext.interpolationQuality = .none
+            UIImage(cgImage: cgImage).draw(in: CGRect(origin: .zero, size: targetSize))
+        }
     }
 
     static func detectQRString(in image: UIImage) -> String? {
@@ -450,6 +455,14 @@ private struct CameraQRScannerSheet: UIViewControllerRepresentable {
 
 // MARK: - Main View: Device Manager & QR Export
 
+private struct ExportedQRItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    let payloadString: String
+    let deviceCount: Int
+    let hasPassword: Bool
+}
+
 struct QRExportDeviceManagerView: View {
     @StateObject private var store = KBViewDeviceStore.shared
     @State private var searchQuery: String = ""
@@ -457,10 +470,9 @@ struct QRExportDeviceManagerView: View {
     @State private var qrPassword: String = ""
     @State private var showQRPassword: Bool = false
 
+    @State private var editingDevice: KBViewSavedDevice?
     @State private var showAddSheet: Bool = false
-    @State private var generatedQRImage: UIImage?
-    @State private var generatedQRString: String = ""
-    @State private var showExportedQRSheet: Bool = false
+    @State private var exportedQRItem: ExportedQRItem?
     @State private var bannerMessage: String?
     @State private var errorMessage: String?
 
@@ -489,9 +501,10 @@ struct QRExportDeviceManagerView: View {
                     .cornerRadius(10)
 
                     Button {
+                        editingDevice = nil
                         showAddSheet = true
                     } label: {
-                        Label("Add Device", systemImage: "plus.circle.fill")
+                        Label("Thêm", systemImage: "plus.circle.fill")
                             .font(.system(size: 13, weight: .bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 12)
@@ -500,6 +513,11 @@ struct QRExportDeviceManagerView: View {
                             .cornerRadius(10)
                     }
                 }
+
+                Text("Xuất mã QR để thêm vào phần mềm DMSS và KBView Plus")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(ImouTheme.primaryBlue)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !store.devices.isEmpty {
                     HStack(spacing: 10) {
@@ -533,7 +551,7 @@ struct QRExportDeviceManagerView: View {
                     Text("Chưa có thiết bị nào")
                         .font(.headline)
                         .foregroundColor(ImouTheme.c40TextPrimary)
-                    Text("Nhấn \"Add Device\" để thêm thiết bị bằng quét Camera, chọn ảnh QR từ thư viện hoặc nhập SN.")
+                    Text("Nhấn \"Thêm\" để thêm thiết bị bằng quét Camera, chọn ảnh QR từ thư viện hoặc nhập SN.")
                         .font(.caption)
                         .foregroundColor(ImouTheme.c41TextSecondary)
                         .multilineTextAlignment(.center)
@@ -546,30 +564,42 @@ struct QRExportDeviceManagerView: View {
                 List {
                     ForEach(filteredDevices) { dev in
                         let isSel = selectedIDs.contains(dev.id)
-                        Button {
-                            if isSel { selectedIDs.remove(dev.id) } else { selectedIDs.insert(dev.id) }
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: isSel ? "checkmark.square.fill" : "square")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(isSel ? ImouTheme.imouOrange : ImouTheme.c41TextSecondary)
+                        HStack(spacing: 10) {
+                            Button {
+                                if isSel { selectedIDs.remove(dev.id) } else { selectedIDs.insert(dev.id) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: isSel ? "checkmark.square.fill" : "square")
+                                        .font(.system(size: 20))
+                                        .foregroundColor(isSel ? ImouTheme.imouOrange : ImouTheme.c41TextSecondary)
 
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(dev.deviceName)
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundColor(ImouTheme.c40TextPrimary)
-                                    Text("SN: \(dev.sn) • Port: \(dev.port)")
-                                        .font(.system(size: 12.5, design: .monospaced))
-                                        .foregroundColor(ImouTheme.primaryBlue)
-                                    Text("User: \(dev.username) • Kênh: \(dev.channelCount) • \(dev.cloudStatus)")
-                                        .font(.system(size: 11.5))
-                                        .foregroundColor(ImouTheme.c41TextSecondary)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(dev.deviceName)
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(ImouTheme.c40TextPrimary)
+                                        Text("SN: \(dev.sn) • Port: \(dev.port)")
+                                            .font(.system(size: 12.5, design: .monospaced))
+                                            .foregroundColor(ImouTheme.primaryBlue)
+                                        Text("User: \(dev.username) • Kênh: \(dev.channelCount) • \(dev.cloudStatus)")
+                                            .font(.system(size: 11.5))
+                                            .foregroundColor(ImouTheme.c41TextSecondary)
+                                    }
+                                    Spacer()
                                 }
-                                Spacer()
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 4)
+                            .buttonStyle(.plain)
+
+                            Button {
+                                editingDevice = dev
+                            } label: {
+                                Image(systemName: "pencil.circle.fill")
+                                    .font(.system(size: 22))
+                                    .foregroundColor(ImouTheme.primaryBlue)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.vertical, 4)
                     }
                     .onDelete { offsets in
                         for idx in offsets {
@@ -625,23 +655,26 @@ struct QRExportDeviceManagerView: View {
             .padding(14)
             .background(Color.white)
         }
-        .navigationTitle("Device Manager & QR Export")
+        .navigationTitle("Device Manager & QR Export DMSS-KBPlus")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showAddSheet) {
-            AddKBViewDeviceSheet { newDev in
+            AddKBViewDeviceSheet(initialDevice: nil) { newDev in
                 store.upsert(newDev)
                 selectedIDs.insert(newDev.id)
             }
         }
-        .sheet(isPresented: $showExportedQRSheet) {
-            if let img = generatedQRImage {
-                ExportedQRPreviewSheet(
-                    image: img,
-                    payloadString: generatedQRString,
-                    deviceCount: selectedIDs.count,
-                    hasPassword: !qrPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
+        .sheet(item: $editingDevice) { dev in
+            AddKBViewDeviceSheet(initialDevice: dev) { updated in
+                store.upsert(updated)
             }
+        }
+        .sheet(item: $exportedQRItem) { item in
+            ExportedQRPreviewSheet(
+                image: item.image,
+                payloadString: item.payloadString,
+                deviceCount: item.deviceCount,
+                hasPassword: item.hasPassword
+            )
         }
     }
 
@@ -654,19 +687,23 @@ struct QRExportDeviceManagerView: View {
                 errorMessage = "Không tạo được hình ảnh QR."
                 return
             }
-            generatedQRString = text
-            generatedQRImage = img
-            showExportedQRSheet = true
+            exportedQRItem = ExportedQRItem(
+                image: img,
+                payloadString: text,
+                deviceCount: picked.count,
+                hasPassword: !qrPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 }
 
-// MARK: - Add Device Sheet (Quét ảnh Camera + Lấy ảnh từ Bộ sưu tập + Xác thực Cloud)
+// MARK: - Add / Edit Device Sheet (Quét ảnh Camera + Lấy ảnh từ Bộ sưu tập + Xác thực Cloud)
 
 private struct AddKBViewDeviceSheet: View {
     @Environment(\.dismiss) private var dismiss
+    let initialDevice: KBViewSavedDevice?
     let onSave: (KBViewSavedDevice) -> Void
 
     @State private var deviceName: String = ""
@@ -784,7 +821,7 @@ private struct AddKBViewDeviceSheet: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Add Device")
+            .navigationTitle(initialDevice == nil ? "Thêm thiết bị" : "Sửa thiết bị")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -798,8 +835,15 @@ private struct AddKBViewDeviceSheet: View {
                 }
             }
             .onAppear {
-                if password.isEmpty,
-                   let saved = UserDefaults.standard.string(forKey: "ConfigScan.DefaultPassword") {
+                if let dev = initialDevice {
+                    deviceName = dev.deviceName
+                    sn = dev.sn
+                    username = dev.username
+                    password = dev.password
+                    portText = "\(dev.port)"
+                    channelText = "\(dev.channelCount)"
+                } else if password.isEmpty,
+                          let saved = UserDefaults.standard.string(forKey: "ConfigScan.DefaultPassword") {
                     password = saved
                 }
             }
@@ -852,6 +896,7 @@ private struct AddKBViewDeviceSheet: View {
             let cloud = await Easy4IPCloudVerifier.shared.verifyDevice(sn: cleanSn)
             await MainActor.run {
                 let dev = KBViewSavedDevice(
+                    id: initialDevice?.id ?? UUID(),
                     deviceName: cleanName,
                     sn: cleanSn,
                     username: username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "admin" : username,
@@ -859,7 +904,8 @@ private struct AddKBViewDeviceSheet: View {
                     port: Int(portText) ?? 37777,
                     channelCount: max(1, Int(channelText) ?? cloud.channelCount),
                     cloudStatus: cloud.onlineStatus,
-                    deviceModel: cloud.model
+                    deviceModel: cloud.model,
+                    createdAt: initialDevice?.createdAt ?? Date()
                 )
                 onSave(dev)
                 isCheckingCloud = false

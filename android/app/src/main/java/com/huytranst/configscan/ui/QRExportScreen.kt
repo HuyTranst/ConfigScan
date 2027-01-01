@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -339,6 +340,7 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
     var searchQuery by remember { mutableStateOf("") }
     var qrPassword by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingDevice by remember { mutableStateOf<KBViewSavedDevice?>(null) }
     var exportedBmp by remember { mutableStateOf<Bitmap?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -350,7 +352,7 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Device Manager & QR Export", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
+                title = { Text("Device Manager & QR Export DMSS-KBPlus", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Quay lại") }
                 },
@@ -370,13 +372,19 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     Button(
-                        onClick = { showAddDialog = true },
+                        onClick = { editingDevice = null; showAddDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.ImouOrange)
                     ) {
                         Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                        Text(" Add Device", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(" Thêm", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
+                Text(
+                    "Xuất mã QR để thêm vào phần mềm DMSS và KBView Plus",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AppColors.PrimaryBlue
+                )
                 if (devices.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
@@ -420,6 +428,12 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
                                 Text("User: ${dev.username} • Kênh: ${dev.channelCount} • ${dev.cloudStatus}", fontSize = 11.sp, color = AppColors.TextSecondary)
                             }
                             IconButton(onClick = {
+                                editingDevice = dev
+                                showAddDialog = true
+                            }) {
+                                Icon(Icons.Default.Edit, "Sửa", tint = AppColors.PrimaryBlue)
+                            }
+                            IconButton(onClick = {
                                 selectedIds.remove(dev.id)
                                 devices.remove(dev)
                                 KBViewQRPrefs.save(context, devices.toList())
@@ -457,14 +471,19 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     if (showAddDialog) {
         AddKBViewDeviceDialog(
+            initialDevice = editingDevice,
             defaultPassword = vm.defaultPassword,
-            onDismiss = { showAddDialog = false },
-            onSave = { newDev ->
-                devices.removeAll { it.sn.equals(newDev.sn, true) }
-                devices.add(0, newDev)
-                KBViewQRPrefs.save(context, devices.toList())
-                selectedIds.add(newDev.id)
+            onDismiss = {
                 showAddDialog = false
+                editingDevice = null
+            },
+            onSave = { savedDev ->
+                val idx = devices.indexOfFirst { it.id == savedDev.id || it.sn.equals(savedDev.sn, true) }
+                if (idx >= 0) devices[idx] = savedDev else devices.add(0, savedDev)
+                KBViewQRPrefs.save(context, devices.toList())
+                selectedIds.add(savedDev.id)
+                showAddDialog = false
+                editingDevice = null
             }
         )
     }
@@ -504,6 +523,7 @@ fun QRExportScreen(vm: MainViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun AddKBViewDeviceDialog(
+    initialDevice: KBViewSavedDevice?,
     defaultPassword: String,
     onDismiss: () -> Unit,
     onSave: (KBViewSavedDevice) -> Unit
@@ -511,12 +531,12 @@ private fun AddKBViewDeviceDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var deviceName by remember { mutableStateOf("") }
-    var sn by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("admin") }
-    var password by remember { mutableStateOf(defaultPassword) }
-    var portText by remember { mutableStateOf("37777") }
-    var channelText by remember { mutableStateOf("1") }
+    var deviceName by remember { mutableStateOf(initialDevice?.deviceName ?: "") }
+    var sn by remember { mutableStateOf(initialDevice?.sn ?: "") }
+    var username by remember { mutableStateOf(initialDevice?.username ?: "admin") }
+    var password by remember { mutableStateOf(initialDevice?.password ?: defaultPassword) }
+    var portText by remember { mutableStateOf((initialDevice?.port ?: 37777).toString()) }
+    var channelText by remember { mutableStateOf((initialDevice?.channelCount ?: 1).toString()) }
     var isBusy by remember { mutableStateOf(false) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -558,7 +578,7 @@ private fun AddKBViewDeviceDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Device", fontWeight = FontWeight.Bold) },
+        title = { Text(if (initialDevice == null) "Thêm thiết bị" else "Sửa thiết bị", fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -612,6 +632,7 @@ private fun AddKBViewDeviceDialog(
                         val cloudStatus = KBViewQRCodecAndroid.verifyCloudStatus(cleanSn)
                         onSave(
                             KBViewSavedDevice(
+                                id = initialDevice?.id ?: UUID.randomUUID().toString(),
                                 deviceName = cleanName,
                                 sn = cleanSn,
                                 username = username.trim().ifBlank { "admin" },
