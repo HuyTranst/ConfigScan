@@ -14,7 +14,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -669,42 +675,119 @@ private fun DriveImageLightboxDialog(
     val currentUrl = urls.getOrNull(idx) ?: ""
     var bytes by remember(currentUrl) { mutableStateOf<ByteArray?>(null) }
     var loading by remember(currentUrl) { mutableStateOf(true) }
+    var scale by remember(currentUrl) { mutableStateOf(1f) }
+    var offset by remember(currentUrl) { mutableStateOf(Offset.Zero) }
 
     LaunchedEffect(currentUrl) {
         loading = true
-        bytes = if (currentUrl.isNotBlank()) BaoHanhApiService.fetchDriveImageBytes(currentUrl) else null
+        bytes = if (currentUrl.isNotBlank()) BaoHanhApiService.fetchDriveImageBytes(currentUrl, fullResolution = true) else null
         loading = false
     }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("$title (${idx + 1}/${urls.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            val bmp = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp)
-                        .background(Color.Black, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxSize()
+                        .pointerInput(currentUrl) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val newScale = (scale * zoom).coerceIn(1f, 5f)
+                                scale = newScale
+                                offset = if (newScale > 1f) offset + pan else Offset.Zero
+                            }
+                        }
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            translationX = offset.x,
+                            translationY = offset.y
+                        )
+                )
+            } else if (loading) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val bmp = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } }
-                    if (bmp != null) {
-                        Image(bitmap = bmp.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
-                    } else if (loading) {
-                        CircularProgressIndicator(color = Color.White)
-                    } else {
-                        Text("Không tải được ảnh từ Google Drive", color = Color.White, fontSize = 12.sp)
-                    }
+                    CircularProgressIndicator(color = Color.White)
+                    Text(
+                        "Đang tải ảnh kích thước thật (${idx + 1}/${urls.size})...",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text("Vui lòng đợi trong giây lát", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                }
+            } else {
+                Text(
+                    "Không tải được ảnh từ Google Drive",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            }
+
+            // Thanh tiêu đề trên cùng
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "$title (${idx + 1}/${urls.size})",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onDismiss) {
+                    Text("Đóng", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Thanh điều hướng dưới cùng
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (bmp != null) {
+                    Text(
+                        "${bmp.width} × ${bmp.height} px • Dùng 2 ngón để phóng to",
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.5.sp
+                    )
                 }
                 if (urls.size > 1) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(enabled = idx > 0, onClick = { idx-- }) { Text("← Ảnh trước") }
-                        OutlinedButton(enabled = idx < urls.size - 1, onClick = { idx++ }) { Text("Ảnh sau →") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedButton(enabled = idx > 0, onClick = { idx-- }) {
+                            Text("← Ảnh trước", color = Color.White)
+                        }
+                        OutlinedButton(enabled = idx < urls.size - 1, onClick = { idx++ }) {
+                            Text("Ảnh sau →", color = Color.White)
+                        }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Đóng") } }
-    )
+        }
+    }
 }

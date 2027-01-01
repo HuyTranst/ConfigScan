@@ -167,7 +167,7 @@ struct InstallationSearchTabView: View {
                 }
             )
         }
-        .sheet(item: $lightboxRequest) { req in
+        .fullScreenCover(item: $lightboxRequest) { req in
             DriveImageLightboxSheet(request: req)
         }
     }
@@ -659,6 +659,7 @@ private struct InstallationDetailSheet: View {
 
     @State private var showCamPass: Bool = false
     @State private var copiedBanner: String?
+    @State private var innerLightboxRequest: DriveImageLightboxRequest?
 
     var body: some View {
         NavigationStack {
@@ -726,7 +727,11 @@ private struct InstallationDetailSheet: View {
                             HStack(spacing: 10) {
                                 ForEach(Array(record.imageLinks.enumerated()), id: \.offset) { idx, link in
                                     Button {
-                                        onOpenImage(idx)
+                                        innerLightboxRequest = DriveImageLightboxRequest(
+                                            title: record.tenKhachHang.isEmpty ? record.soSN : record.tenKhachHang,
+                                            imageUrls: record.imageLinks,
+                                            startIndex: idx
+                                        )
                                     } label: {
                                         DriveAsyncThumbnail(urlString: link, index: idx + 1)
                                     }
@@ -767,6 +772,9 @@ private struct InstallationDetailSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Đóng") { dismiss() }
                 }
+            }
+            .fullScreenCover(item: $innerLightboxRequest) { req in
+                DriveImageLightboxSheet(request: req)
             }
         }
     }
@@ -833,6 +841,40 @@ private struct DriveAsyncThumbnail: View {
     }
 }
 
+private struct ZoomableFullImageView: View {
+    let image: UIImage
+    @State private var scale: CGFloat = 1.0
+    @State private var lastScale: CGFloat = 1.0
+
+    var body: some View {
+        ScrollView([.horizontal, .vertical], showsIndicators: false) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(
+                    width: UIScreen.main.bounds.width * scale,
+                    height: UIScreen.main.bounds.height * 0.78 * scale
+                )
+        }
+        .gesture(
+            MagnificationGesture()
+                .onChanged { val in
+                    let delta = val / lastScale
+                    lastScale = val
+                    scale = min(max(1.0, scale * delta), 5.0)
+                }
+                .onEnded { _ in
+                    lastScale = 1.0
+                }
+        )
+        .onTapGesture(count: 2) {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                scale = (scale > 1.2) ? 1.0 : 2.5
+            }
+        }
+    }
+}
+
 private struct DriveImageLightboxSheet: View {
     @Environment(\.dismiss) private var dismiss
     let request: DriveImageLightboxRequest
@@ -851,12 +893,15 @@ private struct DriveImageLightboxSheet: View {
                         ForEach(Array(request.imageUrls.enumerated()), id: \.offset) { idx, urlStr in
                             ZStack {
                                 if let img = loadedImages[idx] {
-                                    Image(uiImage: img)
-                                        .resizable()
-                                        .scaledToFit()
-                                        .padding(10)
+                                    VStack(spacing: 6) {
+                                        ZoomableFullImageView(image: img)
+                                        Text("\(Int(img.size.width * img.scale)) × \(Int(img.size.height * img.scale)) px • Chạm đúp hoặc dùng 2 ngón để phóng to")
+                                            .font(.caption2)
+                                            .foregroundColor(.white.opacity(0.75))
+                                            .padding(.bottom, 6)
+                                    }
                                 } else if failedIndices.contains(idx) {
-                                    VStack(spacing: 10) {
+                                    VStack(spacing: 12) {
                                         Image(systemName: "exclamationmark.triangle")
                                             .font(.largeTitle)
                                             .foregroundColor(.orange)
@@ -869,9 +914,19 @@ private struct DriveImageLightboxSheet: View {
                                         .buttonStyle(.borderedProminent)
                                     }
                                 } else {
-                                    ProgressView("Đang tải Ảnh \(idx + 1)...")
-                                        .tint(.white)
-                                        .foregroundColor(.white)
+                                    VStack(spacing: 14) {
+                                        ProgressView()
+                                            .scaleEffect(1.4)
+                                            .tint(.white)
+                                        Text("Đang tải ảnh kích thước thật (\(idx + 1)/\(request.imageUrls.count))...")
+                                            .font(.subheadline.bold())
+                                            .foregroundColor(.white)
+                                        Text("Vui lòng đợi trong giây lát")
+                                            .font(.caption)
+                                            .foregroundColor(.white.opacity(0.7))
+                                    }
+                                    .padding(24)
+                                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.12)))
                                 }
                             }
                             .tag(idx)
@@ -887,9 +942,12 @@ private struct DriveImageLightboxSheet: View {
             }
             .navigationTitle("\(request.title) (\(currentIndex + 1)/\(max(1, request.imageUrls.count)))")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Đóng") { dismiss() }
+                        .font(.headline)
+                        .foregroundColor(.white)
                 }
             }
             .onAppear {
@@ -899,7 +957,7 @@ private struct DriveImageLightboxSheet: View {
     }
 
     private func load(idx: Int, urlStr: String) async {
-        if let img = await BaoHanhApiService.shared.fetchDriveImage(from: urlStr) {
+        if let img = await BaoHanhApiService.shared.fetchDriveImage(from: urlStr, fullResolution: true) {
             await MainActor.run { loadedImages[idx] = img }
         } else {
             await MainActor.run { failedIndices.insert(idx) }

@@ -331,15 +331,22 @@ final class BaoHanhApiService {
         return nil
     }
 
-    func fetchDriveImage(from rawUrl: String) async -> UIImage? {
+    func fetchDriveImage(from rawUrl: String, fullResolution: Bool = false) async -> UIImage? {
         let trimmed = rawUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
         var candidateUrls: [String] = []
         if let fileId = Self.extractGoogleDriveFileId(from: trimmed) {
-            candidateUrls.append("https://drive.google.com/thumbnail?id=\(fileId)&sz=w1600")
-            candidateUrls.append("https://lh3.googleusercontent.com/d/\(fileId)=w1600")
-            candidateUrls.append("https://drive.google.com/uc?export=view&id=\(fileId)")
+            if fullResolution {
+                // Ưu tiên ảnh gốc kích thước thật (=s0 và uc?export=view/download)
+                candidateUrls.append("https://lh3.googleusercontent.com/d/\(fileId)=s0")
+                candidateUrls.append("https://drive.google.com/uc?export=view&id=\(fileId)")
+                candidateUrls.append("https://drive.google.com/uc?export=download&id=\(fileId)")
+                candidateUrls.append("https://drive.google.com/thumbnail?id=\(fileId)&sz=w2400")
+            } else {
+                candidateUrls.append("https://drive.google.com/thumbnail?id=\(fileId)&sz=w600")
+                candidateUrls.append("https://lh3.googleusercontent.com/d/\(fileId)=w600")
+            }
         }
         candidateUrls.append(trimmed)
 

@@ -221,15 +221,21 @@ object BaoHanhApiService {
         return Regex("[?&]id=([a-zA-Z0-9_-]{10,})").find(trimmed)?.groupValues?.getOrNull(1)
     }
 
-    suspend fun fetchDriveImageBytes(rawUrl: String): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun fetchDriveImageBytes(rawUrl: String, fullResolution: Boolean = false): ByteArray? = withContext(Dispatchers.IO) {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return@withContext null
         val candidates = mutableListOf<String>()
         val fileId = extractGoogleDriveFileId(trimmed)
         if (fileId != null) {
-            candidates.add("https://drive.google.com/thumbnail?id=$fileId&sz=w1600")
-            candidates.add("https://lh3.googleusercontent.com/d/$fileId=w1600")
-            candidates.add("https://drive.google.com/uc?export=view&id=$fileId")
+            if (fullResolution) {
+                candidates.add("https://lh3.googleusercontent.com/d/$fileId=s0")
+                candidates.add("https://drive.google.com/uc?export=view&id=$fileId")
+                candidates.add("https://drive.google.com/uc?export=download&id=$fileId")
+                candidates.add("https://drive.google.com/thumbnail?id=$fileId&sz=w2400")
+            } else {
+                candidates.add("https://drive.google.com/thumbnail?id=$fileId&sz=w600")
+                candidates.add("https://lh3.googleusercontent.com/d/$fileId=w600")
+            }
         }
         candidates.add(trimmed)
 
