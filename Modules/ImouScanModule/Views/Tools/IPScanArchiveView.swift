@@ -23,6 +23,7 @@ struct SavedIPScanRecord: Codable, Identifiable, Hashable {
     var id: String
     var customerName: String
     var phone: String
+    var address: String = ""
     var note: String
     var subnetPrefix: String
     var createdAt: TimeInterval
@@ -225,25 +226,23 @@ final class IPScanArchiveStore: ObservableObject {
             + "Dải mạng: \(record.subnetPrefix).X • Số thiết bị: \(record.devices.count)\n"
             + summaryLines
 
-        // Render ảnh bảng danh sách IP gửi lên Google Drive giống phần lưu hình ảnh Lắp đặt/Tìm kiếm
-        var imagesPayload: [[String: String]] = []
-        if let imageBase64 = renderIPListSnapshotBase64(record: record) {
-            imagesPayload.append([
-                "dataUrl": "data:image/jpeg;base64,\(imageBase64)",
-                "contentType": "image/jpeg"
-            ])
-        }
+        // Không lưu hình ảnh lên Google Drive để tiết kiệm dung lượng Google
+        let imagesPayload: [[String: String]] = []
 
         let latStr = record.lat.map { String(format: "%.6f", $0) } ?? ""
         let lngStr = record.lng.map { String(format: "%.6f", $0) } ?? ""
         let mapLink = (!latStr.isEmpty && !lngStr.isEmpty)
             ? "https://www.google.com/maps?q=\(latStr),\(lngStr)"
             : record.googleMapLink
+        let trimmedAddr = record.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let addrValue = trimmedAddr.isEmpty
+            ? "Quét IP LAN (\(record.devices.count) cam) - \(record.subnetPrefix).X"
+            : trimmedAddr
 
         let payload: [String: Any] = [
             "so_sn": snKey,
             "ten_khach_hang": record.customerName,
-            "dia_chi": "Quét IP LAN (\(record.devices.count) TB) - \(record.subnetPrefix).X",
+            "dia_chi": addrValue,
             "so_dien_thoai": record.phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "IPSCAN" : record.phone.trimmingCharacters(in: .whitespacesAndNewlines),
             "cong_viec": workText,
             "ngay_lap_dat": installDate,
@@ -509,6 +508,7 @@ struct SaveIPScanSheet: View {
 
     @State private var customerName: String = ""
     @State private var phone: String = ""
+    @State private var address: String = ""
     @State private var note: String = ""
     @State private var selectedIds: Set<String> = []
     @State private var syncToGoogle: Bool = true
@@ -523,6 +523,7 @@ struct SaveIPScanSheet: View {
                     TextField("Tên khách hàng (bắt buộc)", text: $customerName)
                     TextField("Số điện thoại (tuỳ chọn)", text: $phone)
                         .keyboardType(.phonePad)
+                    TextField("Địa chỉ (tuỳ chọn)", text: $address)
                     TextField("Ghi chú (tuỳ chọn)", text: $note)
                 }
 
@@ -560,9 +561,9 @@ struct SaveIPScanSheet: View {
                 Section("Lưu trữ đám mây") {
                     Toggle(isOn: $syncToGoogle) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Lưu lên Google (Sheets & Drive)")
+                            Text("Lưu lên Google Sheet")
                                 .font(.system(size: 14, weight: .semibold))
-                            Text("Lưu bảng danh sách, tọa độ GPS và ảnh chụp giống Lắp đặt/Tìm kiếm")
+                            Text("Lưu danh sách camera có SN (Imou/Dahua) & tọa độ GPS (không lưu ảnh để tiết kiệm Google)")
                                 .font(.system(size: 11.5))
                                 .foregroundColor(ImouTheme.c41TextSecondary)
                         }
@@ -570,9 +571,9 @@ struct SaveIPScanSheet: View {
                     .tint(ImouTheme.imouOrange)
                 }
 
-                Section("Danh sách IP quét được (\(selectedIds.count)/\(items.count))") {
+                Section("Camera có số SN (\(selectedIds.count)/\(items.count))") {
                     if items.isEmpty {
-                        Text("Chưa có IP nào để lưu.")
+                        Text("Không có IP nào có số SN (Imou / Dahua) trong lần quét này.")
                             .foregroundColor(ImouTheme.c41TextSecondary)
                     } else {
                         ForEach(items) { item in
@@ -676,6 +677,7 @@ struct SaveIPScanSheet: View {
             id: UUID().uuidString,
             customerName: trimmedName,
             phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+            address: address.trimmingCharacters(in: .whitespacesAndNewlines),
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             subnetPrefix: prefix,
             createdAt: Date().timeIntervalSince1970,

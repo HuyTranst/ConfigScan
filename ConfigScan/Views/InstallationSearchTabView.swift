@@ -147,25 +147,36 @@ struct InstallationSearchTabView: View {
             }
         }
         .sheet(item: $detailRecord) { rec in
-            InstallationDetailSheet(
-                record: rec,
-                isAdmin: authStore.currentUser?.isAdmin == true,
-                onEdit: {
-                    detailRecord = nil
-                    startEditing(rec)
-                },
-                onCreateInvoice: {
-                    detailRecord = nil
-                    onCreateInvoiceFromInstall(rec)
-                },
-                onOpenImage: { idx in
-                    lightboxRequest = DriveImageLightboxRequest(
-                        title: rec.tenKhachHang.isEmpty ? rec.soSN : rec.tenKhachHang,
-                        imageUrls: rec.imageLinks,
-                        startIndex: idx
-                    )
-                }
-            )
+            if rec.isIPScanRecord {
+                IPScanInstallationDetailSheet(
+                    record: rec,
+                    isAdmin: authStore.currentUser?.isAdmin == true,
+                    onEdit: {
+                        detailRecord = nil
+                        startEditing(rec)
+                    }
+                )
+            } else {
+                InstallationDetailSheet(
+                    record: rec,
+                    isAdmin: authStore.currentUser?.isAdmin == true,
+                    onEdit: {
+                        detailRecord = nil
+                        startEditing(rec)
+                    },
+                    onCreateInvoice: {
+                        detailRecord = nil
+                        onCreateInvoiceFromInstall(rec)
+                    },
+                    onOpenImage: { idx in
+                        lightboxRequest = DriveImageLightboxRequest(
+                            title: rec.tenKhachHang.isEmpty ? rec.soSN : rec.tenKhachHang,
+                            imageUrls: rec.imageLinks,
+                            startIndex: idx
+                        )
+                    }
+                )
+            }
         }
         .fullScreenCover(item: $lightboxRequest) { req in
             DriveImageLightboxSheet(request: req)
@@ -278,117 +289,234 @@ struct InstallationSearchTabView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 List(filteredRecords) { rec in
-                    let bh = rec.warrantyExpiryInfo
-                    VStack(alignment: .leading, spacing: 6) {
-                        Button {
-                            detailRecord = rec
-                        } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(rec.tenKhachHang.isEmpty ? "Khách lẻ" : rec.tenKhachHang)
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundColor(.primary)
-                                    Spacer()
-                                    Text(bh.label)
-                                        .font(.caption2.bold())
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(bh.isValid ? Color.green : Color.red)
-                                        .cornerRadius(6)
-                                }
-
-                                HStack {
-                                    Text("SN: \(rec.soSN)")
-                                        .font(.caption.bold())
-                                        .foregroundColor(.blue)
-                                    Spacer()
-                                    if !rec.soDienThoai.isEmpty {
-                                        Text("SĐT: \(rec.soDienThoai)")
-                                            .font(.caption.bold())
-                                            .foregroundColor(.primary)
-                                    }
-                                }
-
-                                if !rec.diaChi.isEmpty {
-                                    Text("Đ/c: \(rec.diaChi)")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                if !rec.congViec.isEmpty {
-                                    Text("Công việc: \(rec.congViec)")
-                                        .font(.caption)
-                                        .foregroundColor(.primary)
-                                }
-
-                                HStack(spacing: 8) {
-                                    Text("Lắp: \(rec.ngayLapDat)")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                    if !rec.nguoiNhap.isEmpty {
-                                        Text("• NV: \(rec.nguoiNhap)")
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
-                                    }
-                                    Spacer()
-                                    Text("Chạm xem chi tiết →")
-                                        .font(.caption2.bold())
-                                        .foregroundColor(.blue)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                Button {
-                                    onCreateInvoiceFromInstall(rec)
-                                } label: {
-                                    Label("Lập hóa đơn", systemImage: "doc.badge.plus")
-                                        .font(.caption.bold())
-                                }
-                                .buttonStyle(.borderedProminent)
-
-                                if !rec.googleMapLink.isEmpty, let url = URL(string: rec.googleMapLink) {
-                                    Link(destination: url) {
-                                        Label("Bản đồ", systemImage: "map.fill")
-                                            .font(.caption.bold())
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-
-                                if authStore.currentUser?.isAdmin == true {
-                                    Button {
-                                        startEditing(rec)
-                                    } label: {
-                                        Label("Sửa", systemImage: "pencil")
-                                            .font(.caption.bold())
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-
-                                ForEach(Array(rec.imageLinks.enumerated()), id: \.offset) { idx, _ in
-                                    Button {
-                                        lightboxRequest = DriveImageLightboxRequest(
-                                            title: rec.tenKhachHang.isEmpty ? rec.soSN : rec.tenKhachHang,
-                                            imageUrls: rec.imageLinks,
-                                            startIndex: idx
-                                        )
-                                    } label: {
-                                        Label("Ảnh \(idx + 1)", systemImage: "photo")
-                                            .font(.caption.bold())
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
+                    if rec.isIPScanRecord {
+                        ipScanRecordRow(rec)
+                    } else {
+                        standardRecordRow(rec)
                     }
-                    .padding(.vertical, 4)
                 }
                 .listStyle(.insetGrouped)
             }
         }
+    }
+
+    @ViewBuilder
+    private func standardRecordRow(_ rec: InstallationRecord) -> some View {
+        let bh = rec.warrantyExpiryInfo
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                detailRecord = rec
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text(rec.tenKhachHang.isEmpty ? "Khách lẻ" : rec.tenKhachHang)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text(bh.label)
+                            .font(.caption2.bold())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(bh.isValid ? Color.green : Color.red)
+                            .cornerRadius(6)
+                    }
+
+                    HStack {
+                        Text("SN: \(rec.soSN)")
+                            .font(.caption.bold())
+                            .foregroundColor(.blue)
+                        Spacer()
+                        if !rec.soDienThoai.isEmpty {
+                            Text("SĐT: \(rec.soDienThoai)")
+                                .font(.caption.bold())
+                                .foregroundColor(.primary)
+                        }
+                    }
+
+                    if !rec.diaChi.isEmpty {
+                        Text("Đ/c: \(rec.diaChi)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    if !rec.congViec.isEmpty {
+                        Text("Công việc: \(rec.congViec)")
+                            .font(.caption)
+                            .foregroundColor(.primary)
+                    }
+
+                    HStack(spacing: 8) {
+                        Text("Lắp: \(rec.ngayLapDat)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        if !rec.nguoiNhap.isEmpty {
+                            Text("• NV: \(rec.nguoiNhap)")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Text("Chạm xem chi tiết →")
+                            .font(.caption2.bold())
+                            .foregroundColor(.blue)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button {
+                        onCreateInvoiceFromInstall(rec)
+                    } label: {
+                        Label("Lập hóa đơn", systemImage: "doc.badge.plus")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if !rec.googleMapLink.isEmpty, let url = URL(string: rec.googleMapLink) {
+                        Link(destination: url) {
+                            Label("Bản đồ", systemImage: "map.fill")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    if authStore.currentUser?.isAdmin == true {
+                        Button {
+                            startEditing(rec)
+                        } label: {
+                            Label("Sửa", systemImage: "pencil")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    ForEach(Array(rec.imageLinks.enumerated()), id: \.offset) { idx, _ in
+                        Button {
+                            lightboxRequest = DriveImageLightboxRequest(
+                                title: rec.tenKhachHang.isEmpty ? rec.soSN : rec.tenKhachHang,
+                                imageUrls: rec.imageLinks,
+                                startIndex: idx
+                            )
+                        } label: {
+                            Label("Ảnh \(idx + 1)", systemImage: "photo")
+                                .font(.caption.bold())
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func ipScanRecordRow(_ rec: InstallationRecord) -> some View {
+        let cams = rec.parsedIPScanCameras
+        let counts = rec.ipScanCounts
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                detailRecord = rec
+            } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text(rec.tenKhachHang.isEmpty ? "Khách lẻ" : rec.tenKhachHang)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text("Quét IP")
+                            .font(.caption2.bold())
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color(red: 241/255, green: 130/255, blue: 46/255))
+                            .cornerRadius(6)
+                    }
+
+                    if !rec.diaChi.isEmpty {
+                        Text("Đ/c: \(rec.diaChi)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    if !rec.soDienThoai.isEmpty && rec.soDienThoai != "IPSCAN" {
+                        Text("SĐT: \(rec.soDienThoai)")
+                            .font(.caption.bold())
+                            .foregroundColor(.primary)
+                    }
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "video.badge.checkmark")
+                            .font(.caption.bold())
+                            .foregroundColor(Color(red: 241/255, green: 130/255, blue: 46/255))
+                        Text("Tổng số camera: \(counts.total)")
+                            .font(.caption.bold())
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text("Imou: \(counts.imou) • Dahua: \(counts.dahua)")
+                            .font(.caption.bold())
+                            .foregroundColor(.blue)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color(.systemGray6)))
+
+                    if !cams.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(cams) { cam in
+                                HStack(spacing: 6) {
+                                    Image(systemName: cam.isImou ? "video.fill" : "web.camera.fill")
+                                        .font(.caption)
+                                        .foregroundColor(cam.isImou ? Color(red: 241/255, green: 130/255, blue: 46/255) : .blue)
+                                    Text(cam.ip)
+                                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                        .foregroundColor(.primary)
+                                    Text("•")
+                                        .foregroundColor(.secondary)
+                                    Text(cam.serialNo.isEmpty ? "-" : cam.serialNo)
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("(\(cam.brand))")
+                                        .font(.caption2.bold())
+                                        .foregroundColor(cam.isImou ? Color(red: 241/255, green: 130/255, blue: 46/255) : .blue)
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 10) {
+                if authStore.currentUser?.isAdmin == true {
+                    Button {
+                        startEditing(rec)
+                    } label: {
+                        Label("Sửa", systemImage: "pencil")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                if !rec.googleMapLink.isEmpty, let url = URL(string: rec.googleMapLink) {
+                    Link(destination: url) {
+                        Label("Bản đồ", systemImage: "map.fill")
+                            .font(.caption.bold())
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Spacer()
+                Text("Chạm xem chi tiết →")
+                    .font(.caption2.bold())
+                    .foregroundColor(.blue)
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     // MARK: - Form Tạo Mới / Sửa Lắp Đặt
@@ -961,6 +1089,278 @@ private struct DriveImageLightboxSheet: View {
             await MainActor.run { loadedImages[idx] = img }
         } else {
             await MainActor.run { failedIndices.insert(idx) }
+        }
+    }
+}
+
+// MARK: - Phân biệt & Chi tiết Danh sách Quét IP
+
+struct IPScanParsedCamera: Identifiable, Hashable {
+    let id = UUID()
+    var ip: String
+    var serialNo: String
+    var mac: String
+    var tcpPort: Int
+    var httpPort: Int
+    var brand: String
+    var deviceName: String
+
+    var isImou: Bool {
+        brand.lowercased().contains("imou")
+    }
+}
+
+extension InstallationRecord {
+    var isIPScanRecord: Bool {
+        soSN.uppercased().hasPrefix("IPSCAN")
+            || congViec.contains("[IPSCAN_V1]")
+            || (congViec.contains("IP:") && congViec.contains("SN:"))
+    }
+
+    var ipScanNoteText: String {
+        for line in congViec.components(separatedBy: .newlines) {
+            if line.hasPrefix("Ghi chú:") {
+                return line.replacingOccurrences(of: "Ghi chú:", with: "").trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return ""
+    }
+
+    var parsedIPScanCameras: [IPScanParsedCamera] {
+        var result: [IPScanParsedCamera] = []
+        for line in congViec.components(separatedBy: .newlines) {
+            guard line.contains("IP:") && line.contains("|") else { continue }
+            let parts = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+            var ip = ""
+            var sn = ""
+            var mac = ""
+            var tcp = 37777
+            var http = 80
+            var brandAndName = ""
+
+            for p in parts {
+                if let r = p.range(of: "IP:") {
+                    ip = String(p[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+                } else if p.hasPrefix("SN:") {
+                    let val = p.replacingOccurrences(of: "SN:", with: "").trimmingCharacters(in: .whitespaces)
+                    sn = val == "-" ? "" : val
+                } else if p.hasPrefix("MAC:") {
+                    let val = p.replacingOccurrences(of: "MAC:", with: "").trimmingCharacters(in: .whitespaces)
+                    mac = val == "-" ? "" : val
+                } else if p.hasPrefix("Port:") {
+                    let nums = p.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap { Int($0) }
+                    if nums.count >= 1 { tcp = nums[0] }
+                    if nums.count >= 2 { http = nums[1] }
+                } else {
+                    brandAndName = p
+                }
+            }
+
+            if !ip.isEmpty {
+                let brand = brandAndName.lowercased().contains("imou") ? "Imou" : "Dahua"
+                result.append(
+                    IPScanParsedCamera(
+                        ip: ip,
+                        serialNo: sn,
+                        mac: mac,
+                        tcpPort: tcp,
+                        httpPort: http,
+                        brand: brand,
+                        deviceName: brandAndName
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    var ipScanCounts: (total: Int, imou: Int, dahua: Int) {
+        let cams = parsedIPScanCameras
+        let imou = cams.filter { $0.isImou }.count
+        let dahua = cams.count - imou
+        return (cams.count, imou, dahua)
+    }
+}
+
+private struct IPScanInstallationDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let record: InstallationRecord
+    let isAdmin: Bool
+    let onEdit: () -> Void
+
+    @State private var copiedBanner: String?
+
+    var body: some View {
+        let cams = record.parsedIPScanCameras
+        let counts = record.ipScanCounts
+
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(record.tenKhachHang.isEmpty ? "Khách lẻ" : record.tenKhachHang)
+                                .font(.title3.bold())
+                            Spacer()
+                            Text("Quét IP")
+                                .font(.caption.bold())
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color(red: 241/255, green: 130/255, blue: 46/255))
+                                .cornerRadius(8)
+                        }
+
+                        HStack(spacing: 12) {
+                            Label("Tổng: \(counts.total) camera", systemImage: "video.badge.checkmark")
+                                .font(.subheadline.bold())
+                                .foregroundColor(.primary)
+                            Spacer()
+                            Text("Imou: \(counts.imou)")
+                                .font(.caption.bold())
+                                .foregroundColor(Color(red: 241/255, green: 130/255, blue: 46/255))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(red: 241/255, green: 130/255, blue: 46/255).opacity(0.14))
+                                .cornerRadius(6)
+                            Text("Dahua: \(counts.dahua)")
+                                .font(.caption.bold())
+                                .foregroundColor(.blue)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.blue.opacity(0.12))
+                                .cornerRadius(6)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Thông tin khách hàng") {
+                    detailRow("Địa chỉ", record.diaChi)
+                    if !record.soDienThoai.isEmpty && record.soDienThoai != "IPSCAN" {
+                        detailRow("Số điện thoại", record.soDienThoai)
+                    }
+                    if !record.ipScanNoteText.isEmpty {
+                        detailRow("Ghi chú", record.ipScanNoteText)
+                    }
+                    detailRow("Ngày lưu", record.ngayLapDat)
+                    if !record.nguoiNhap.isEmpty {
+                        detailRow("Nhân viên", record.nguoiNhap)
+                    }
+                }
+
+                if !record.googleMapLink.isEmpty || (!record.lat.isEmpty && !record.lng.isEmpty) {
+                    Section("Vị trí GPS") {
+                        if !record.lat.isEmpty && !record.lng.isEmpty {
+                            detailRow("Tọa độ", "\(record.lat), \(record.lng)")
+                        }
+                        if let url = URL(string: record.googleMapLink) {
+                            Link(destination: url) {
+                                Label("Mở chỉ đường Google Maps", systemImage: "map.fill")
+                                    .font(.subheadline.bold())
+                            }
+                        }
+                    }
+                }
+
+                Section("Danh sách Camera (\(cams.count))") {
+                    if cams.isEmpty {
+                        Text(record.congViec)
+                            .font(.caption)
+                    } else {
+                        ForEach(cams) { cam in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Image(systemName: cam.isImou ? "video.fill" : "web.camera.fill")
+                                        .foregroundColor(cam.isImou ? Color(red: 241/255, green: 130/255, blue: 46/255) : .blue)
+                                    Text(cam.ip)
+                                        .font(.system(size: 15, weight: .bold, design: .monospaced))
+                                    Spacer()
+                                    Text(cam.brand)
+                                        .font(.caption.bold())
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 2)
+                                        .background(cam.isImou ? Color(red: 241/255, green: 130/255, blue: 46/255) : .blue)
+                                        .cornerRadius(6)
+                                }
+                                Text("SN: \(cam.serialNo.isEmpty ? "-" : cam.serialNo)")
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .textSelection(.enabled)
+                                if !cam.mac.isEmpty {
+                                    Text("MAC: \(cam.mac)")
+                                        .font(.system(size: 12.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                HStack {
+                                    Text("Port: TCP \(cam.tcpPort) • HTTP \(cam.httpPort)")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                    Spacer()
+                                    Button {
+                                        UIPasteboard.general.string = "\(cam.ip) | SN: \(cam.serialNo) | MAC: \(cam.mac) | \(cam.brand)"
+                                        copiedBanner = "Đã sao chép \(cam.ip)"
+                                    } label: {
+                                        Label("Copy", systemImage: "doc.on.doc")
+                                            .font(.caption.bold())
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                }
+
+                if let copiedBanner {
+                    Section {
+                        Text(copiedBanner)
+                            .font(.caption.bold())
+                            .foregroundColor(.green)
+                    }
+                }
+
+                Section {
+                    Button {
+                        let txt = cams.map {
+                            "\($0.ip) | SN: \($0.serialNo) | MAC: \($0.mac) | TCP:\($0.tcpPort)/HTTP:\($0.httpPort) | \($0.brand)"
+                        }.joined(separator: "\n")
+                        UIPasteboard.general.string = "\(record.tenKhachHang)\n\(txt)"
+                        copiedBanner = "Đã sao chép toàn bộ danh sách!"
+                    } label: {
+                        Label("Sao chép toàn bộ danh sách", systemImage: "doc.on.doc.fill")
+                            .font(.subheadline.bold())
+                    }
+
+                    if isAdmin {
+                        Button {
+                            onEdit()
+                        } label: {
+                            Label("Sửa thông tin (Admin)", systemImage: "pencil")
+                                .font(.subheadline.bold())
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Chi tiết danh sách Quét IP")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func detailRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).foregroundColor(.secondary)
+            Spacer()
+            Text(value.isEmpty ? "—" : value)
+                .fontWeight(.medium)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
         }
     }
 }

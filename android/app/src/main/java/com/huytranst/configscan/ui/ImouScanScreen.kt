@@ -398,7 +398,7 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
     var compareResult by remember { mutableStateOf<IPScanCompareResult?>(null) }
 
     var inspectedTarget by remember { mutableStateOf<Triple<String, ScannedDeviceKind, LANDevice?>?>(null) }
-    var showSaveArchiveDialog by remember { mutableStateOf(false) }
+    var saveArchiveTarget by remember { mutableStateOf<Pair<String, List<SavedIPScanDeviceItem>>?>(null) }
     var showSearchArchiveDialog by remember { mutableStateOf(false) }
 
     fun filterOctets(occupied: Set<Int>, kinds: Map<Int, ScannedDeviceKind>): List<Int> {
@@ -612,17 +612,6 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     Spacer(Modifier.width(4.dp))
                                     Text("Quét lại", fontSize = 11.sp)
                                 }
-
-                                if (liveOccupied.isNotEmpty() || scanHistory.isNotEmpty()) {
-                                    Button(
-                                        onClick = { showSaveArchiveDialog = true },
-                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryBlue)
-                                    ) {
-                                        Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Lưu DS", fontSize = 11.sp)
-                                    }
-                                }
                             }
 
                             OutlinedButton(onClick = { showSearchArchiveDialog = true }) {
@@ -667,9 +656,34 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     tint = if (isSel) AppColors.ImouOrange else AppColors.TextSecondary
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text("Lần quét #${snap.index} • $timeStr", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Text("${snap.prefix}.X • ${snap.occupiedOctets.size} IP hoạt động", fontSize = 12.sp, color = AppColors.SuccessGreen)
+                                }
+                                Button(
+                                    onClick = {
+                                        val itemsWithSn = snap.occupiedOctets.sorted().mapNotNull { oct ->
+                                            val d = snap.discoveredDevices[oct] ?: return@mapNotNull null
+                                            val sn = d.serialNo.trim()
+                                            if (sn.isEmpty()) return@mapNotNull null
+                                            SavedIPScanDeviceItem(
+                                                ip = d.ip,
+                                                serialNo = sn,
+                                                mac = d.mac,
+                                                tcpPort = d.tcpPort,
+                                                httpPort = d.httpPort,
+                                                brand = d.brand.label,
+                                                deviceName = d.displayName
+                                            )
+                                        }
+                                        saveArchiveTarget = snap.prefix to itemsWithSn
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryBlue),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(13.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Lưu DS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             OctetGridView(
@@ -770,41 +784,12 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
         )
     }
 
-    if (showSaveArchiveDialog) {
-        val lastSnap = scanHistory.lastOrNull()
-        val occ = lastSnap?.occupiedOctets ?: liveOccupied.toSet()
-        val kinds = lastSnap?.deviceKinds ?: liveKinds.toMap()
-        val devs = lastSnap?.discoveredDevices ?: liveDevices.toMap()
-        val itemsToSave = occ.sorted().map { oct ->
-            val d = devs[oct]
-            if (d != null) {
-                SavedIPScanDeviceItem(
-                    ip = d.ip,
-                    serialNo = d.serialNo,
-                    mac = d.mac,
-                    tcpPort = d.tcpPort,
-                    httpPort = d.httpPort,
-                    brand = d.brand.label,
-                    deviceName = d.displayName
-                )
-            } else {
-                val k = kinds[oct] ?: ScannedDeviceKind.OTHER
-                SavedIPScanDeviceItem(
-                    ip = "$prefix.$oct",
-                    serialNo = "",
-                    mac = "",
-                    tcpPort = 37777,
-                    httpPort = 80,
-                    brand = k.label,
-                    deviceName = k.label
-                )
-            }
-        }
+    saveArchiveTarget?.let { (targetPrefix, itemsToSave) ->
         SaveIPScanDialog(
             vm = vm,
-            prefix = prefix,
+            prefix = targetPrefix,
             items = itemsToSave,
-            onDismiss = { showSaveArchiveDialog = false }
+            onDismiss = { saveArchiveTarget = null }
         )
     }
 

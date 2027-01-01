@@ -41,11 +41,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Photo
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -82,6 +84,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -334,61 +337,73 @@ fun InstallationSearchView(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filtered, key = { it.id }) { rec ->
-                        val (valid, bhLabel) = rec.warrantyInfo()
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().clickable { detailRecord = rec }
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(rec.tenKhachHang.ifBlank { "Khách lẻ" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Text(
-                                        bhLabel,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        modifier = Modifier
-                                            .background(if (valid) Color(0xFF15803D) else AppColors.DangerRed, RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                        if (rec.isIPScanRecord()) {
+                            IPScanInstallationCard(
+                                record = rec,
+                                isAdmin = vm.baoHanhUser?.isAdmin == true,
+                                onTap = { detailRecord = rec },
+                                onEdit = { startEditing(rec) },
+                                onOpenMap = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.googleMapLink))) }
                                 }
-                                Text("SN: ${rec.soSN} • SĐT: ${rec.soDienThoai}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.PrimaryBlue)
-                                if (rec.diaChi.isNotBlank()) Text("Đ/c: ${rec.diaChi}", fontSize = 12.sp, color = AppColors.TextSecondary)
-                                if (rec.congViec.isNotBlank()) Text("Công việc: ${rec.congViec}", fontSize = 12.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Lắp: ${rec.ngayLapDat} • NV: ${rec.nguoiNhap.ifBlank { "—" }}", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
-                                    Text("Xem chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
-                                }
+                            )
+                        } else {
+                            val (valid, bhLabel) = rec.warrantyInfo()
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color.White),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { detailRecord = rec }
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(rec.tenKhachHang.ifBlank { "Khách lẻ" }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                        Text(
+                                            bhLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier
+                                                .background(if (valid) Color(0xFF15803D) else AppColors.DangerRed, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Text("SN: ${rec.soSN} • SĐT: ${rec.soDienThoai}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.PrimaryBlue)
+                                    if (rec.diaChi.isNotBlank()) Text("Đ/c: ${rec.diaChi}", fontSize = 12.sp, color = AppColors.TextSecondary)
+                                    if (rec.congViec.isNotBlank()) Text("Công việc: ${rec.congViec}", fontSize = 12.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Lắp: ${rec.ngayLapDat} • NV: ${rec.nguoiNhap.ifBlank { "—" }}", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+                                        Text("Xem chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
+                                    }
 
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(onClick = { onCreateInvoiceFromInstall(rec) }) {
-                                        Text("Lập hóa đơn", fontSize = 11.sp)
-                                    }
-                                    if (rec.googleMapLink.isNotBlank()) {
-                                        OutlinedButton(onClick = {
-                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.googleMapLink))) }
-                                        }) {
-                                            Icon(Icons.Default.Map, null, modifier = Modifier.size(14.dp))
-                                            Text(" Bản đồ", fontSize = 11.sp)
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(onClick = { onCreateInvoiceFromInstall(rec) }) {
+                                            Text("Lập hóa đơn", fontSize = 11.sp)
                                         }
-                                    }
-                                    if (vm.baoHanhUser?.isAdmin == true) {
-                                        OutlinedButton(onClick = { startEditing(rec) }) { Text("Sửa", fontSize = 11.sp) }
-                                    }
-                                    rec.imageLinks.forEachIndexed { idx, _ ->
-                                        OutlinedButton(onClick = {
-                                            lightboxRequest = Triple(
-                                                rec.tenKhachHang.ifBlank { rec.soSN },
-                                                rec.imageLinks,
-                                                idx
-                                            )
-                                        }) {
-                                            Icon(Icons.Default.Photo, null, modifier = Modifier.size(14.dp))
-                                            Text(" Ảnh ${idx + 1}", fontSize = 11.sp)
+                                        if (rec.googleMapLink.isNotBlank()) {
+                                            OutlinedButton(onClick = {
+                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.googleMapLink))) }
+                                            }) {
+                                                Icon(Icons.Default.Map, null, modifier = Modifier.size(14.dp))
+                                                Text(" Bản đồ", fontSize = 11.sp)
+                                            }
+                                        }
+                                        if (vm.baoHanhUser?.isAdmin == true) {
+                                            OutlinedButton(onClick = { startEditing(rec) }) { Text("Sửa", fontSize = 11.sp) }
+                                        }
+                                        rec.imageLinks.forEachIndexed { idx, _ ->
+                                            OutlinedButton(onClick = {
+                                                lightboxRequest = Triple(
+                                                    rec.tenKhachHang.ifBlank { rec.soSN },
+                                                    rec.imageLinks,
+                                                    idx
+                                                )
+                                            }) {
+                                                Icon(Icons.Default.Photo, null, modifier = Modifier.size(14.dp))
+                                                Text(" Ảnh ${idx + 1}", fontSize = 11.sp)
+                                            }
                                         }
                                     }
                                 }
@@ -499,22 +514,34 @@ fun InstallationSearchView(
     }
 
     detailRecord?.let { rec ->
-        InstallationDetailDialog(
-            record = rec,
-            isAdmin = vm.baoHanhUser?.isAdmin == true,
-            onDismiss = { detailRecord = null },
-            onEdit = {
-                detailRecord = null
-                startEditing(rec)
-            },
-            onCreateInvoice = {
-                detailRecord = null
-                onCreateInvoiceFromInstall(rec)
-            },
-            onOpenImage = { idx ->
-                lightboxRequest = Triple(rec.tenKhachHang.ifBlank { rec.soSN }, rec.imageLinks, idx)
-            }
-        )
+        if (rec.isIPScanRecord()) {
+            IPScanInstallationDetailDialog(
+                record = rec,
+                isAdmin = vm.baoHanhUser?.isAdmin == true,
+                onDismiss = { detailRecord = null },
+                onEdit = {
+                    detailRecord = null
+                    startEditing(rec)
+                }
+            )
+        } else {
+            InstallationDetailDialog(
+                record = rec,
+                isAdmin = vm.baoHanhUser?.isAdmin == true,
+                onDismiss = { detailRecord = null },
+                onEdit = {
+                    detailRecord = null
+                    startEditing(rec)
+                },
+                onCreateInvoice = {
+                    detailRecord = null
+                    onCreateInvoiceFromInstall(rec)
+                },
+                onOpenImage = { idx ->
+                    lightboxRequest = Triple(rec.tenKhachHang.ifBlank { rec.soSN }, rec.imageLinks, idx)
+                }
+            )
+        }
     }
 
     lightboxRequest?.let { (title, urls, startIdx) ->
@@ -786,6 +813,327 @@ private fun DriveImageLightboxDialog(
                             Text("Ảnh sau →", color = Color.White)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Phân biệt & Chi tiết Danh sách Quét IP
+
+private data class IPScanParsedCamera(
+    val ip: String,
+    val serialNo: String,
+    val mac: String,
+    val tcpPort: Int,
+    val httpPort: Int,
+    val brand: String
+) {
+    val isImou: Boolean get() = brand.contains("imou", ignoreCase = true)
+}
+
+private fun InstallationRecord.isIPScanRecord(): Boolean {
+    return soSN.uppercase(Locale.US).startsWith("IPSCAN") ||
+        congViec.contains("[IPSCAN_V1]") ||
+        (congViec.contains("IP:") && congViec.contains("SN:"))
+}
+
+private fun InstallationRecord.ipScanNoteText(): String {
+    return congViec.lines().firstOrNull { it.startsWith("Ghi chú:") }
+        ?.removePrefix("Ghi chú:")?.trim() ?: ""
+}
+
+private fun InstallationRecord.parsedIPScanCameras(): List<IPScanParsedCamera> {
+    val result = mutableListOf<IPScanParsedCamera>()
+    for (line in congViec.lines()) {
+        if (!line.contains("IP:") || !line.contains("|")) continue
+        val parts = line.split("|").map { it.trim() }
+        var ip = ""
+        var sn = ""
+        var mac = ""
+        var tcp = 37777
+        var http = 80
+        var brandAndName = ""
+        for (p in parts) {
+            when {
+                p.contains("IP:") -> ip = p.substringAfter("IP:").trim()
+                p.startsWith("SN:") -> sn = p.removePrefix("SN:").trim().let { if (it == "-") "" else it }
+                p.startsWith("MAC:") -> mac = p.removePrefix("MAC:").trim().let { if (it == "-") "" else it }
+                p.startsWith("Port:") -> {
+                    val nums = Regex("\\d+").findAll(p).mapNotNull { it.value.toIntOrNull() }.toList()
+                    if (nums.isNotEmpty()) tcp = nums[0]
+                    if (nums.size >= 2) http = nums[1]
+                }
+                else -> brandAndName = p
+            }
+        }
+        if (ip.isNotEmpty()) {
+            val brand = if (brandAndName.contains("imou", ignoreCase = true)) "Imou" else "Dahua"
+            result.add(IPScanParsedCamera(ip, sn, mac, tcp, http, brand))
+        }
+    }
+    return result
+}
+
+@Composable
+private fun IPScanInstallationCard(
+    record: InstallationRecord,
+    isAdmin: Boolean,
+    onTap: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenMap: () -> Unit
+) {
+    val cams = remember(record.id, record.congViec) { record.parsedIPScanCameras() }
+    val imouCount = cams.count { it.isImou }
+    val dahuaCount = cams.size - imouCount
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().clickable { onTap() }
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    record.tenKhachHang.ifBlank { "Khách lẻ" },
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "Quét IP",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .background(AppColors.ImouOrange, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            if (record.diaChi.isNotBlank()) {
+                Text("Đ/c: ${record.diaChi}", fontSize = 12.sp, color = AppColors.TextSecondary)
+            }
+            if (record.soDienThoai.isNotBlank() && record.soDienThoai != "IPSCAN") {
+                Text("SĐT: ${record.soDienThoai}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppColors.Background, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Tổng số camera: ${cams.size}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "Imou: $imouCount • Dahua: $dahuaCount",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.PrimaryBlue
+                )
+            }
+
+            cams.forEach { cam ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        Icons.Default.Videocam,
+                        contentDescription = null,
+                        tint = if (cam.isImou) AppColors.ImouOrange else AppColors.PrimaryBlue,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        cam.ip,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                    Text("•", color = AppColors.TextSecondary, fontSize = 12.sp)
+                    Text(
+                        cam.serialNo.ifBlank { "-" },
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = AppColors.TextSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "(${cam.brand})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (cam.isImou) AppColors.ImouOrange else AppColors.PrimaryBlue
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isAdmin) {
+                    OutlinedButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, null, modifier = Modifier.size(14.dp))
+                        Text(" Sửa", fontSize = 11.5.sp)
+                    }
+                }
+                if (record.googleMapLink.isNotBlank()) {
+                    Button(onClick = onOpenMap) {
+                        Icon(Icons.Default.Map, null, modifier = Modifier.size(14.dp))
+                        Text(" Bản đồ", fontSize = 11.5.sp)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text("Xem chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IPScanInstallationDetailDialog(
+    record: InstallationRecord,
+    isAdmin: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val cams = remember(record.id, record.congViec) { record.parsedIPScanCameras() }
+    val imouCount = cams.count { it.isImou }
+    val dahuaCount = cams.size - imouCount
+    val note = remember(record.congViec) { record.ipScanNoteText() }
+    var copiedMsg by remember { mutableStateOf<String?>(null) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Card(
+            modifier = Modifier.fillMaxWidth(0.94f),
+            colors = CardDefaults.cardColors(containerColor = AppColors.Background),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(record.tenKhachHang.ifBlank { "Khách lẻ" }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Danh sách Quét IP • ${record.ngayLapDat}", fontSize = 12.sp, color = AppColors.TextSecondary)
+                    }
+                    Text(
+                        "Quét IP",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .background(AppColors.ImouOrange, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tổng số camera: ${cams.size}", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
+                                Text("Imou: $imouCount • Dahua: $dahuaCount", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AppColors.PrimaryBlue)
+                            }
+                            if (record.diaChi.isNotBlank()) Text("Địa chỉ: ${record.diaChi}", fontSize = 12.5.sp)
+                            if (record.soDienThoai.isNotBlank() && record.soDienThoai != "IPSCAN") {
+                                Text("SĐT: ${record.soDienThoai}", fontSize = 12.5.sp)
+                            }
+                            if (note.isNotBlank()) Text("Ghi chú: $note", fontSize = 12.5.sp)
+                            if (record.nguoiNhap.isNotBlank()) Text("Nhân viên: ${record.nguoiNhap}", fontSize = 12.sp, color = AppColors.TextSecondary)
+                            if (record.lat.isNotBlank() && record.lng.isNotBlank()) {
+                                Text("GPS: ${record.lat}, ${record.lng}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = AppColors.TextSecondary)
+                            }
+                            if (record.googleMapLink.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(record.googleMapLink))) } },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Map, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Mở Google Maps", fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Text("Chi tiết Camera (${cams.size}):", fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    cams.forEach { cam ->
+                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Videocam,
+                                        null,
+                                        tint = if (cam.isImou) AppColors.ImouOrange else AppColors.PrimaryBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(cam.ip, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                    Text(
+                                        cam.brand,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier
+                                            .background(if (cam.isImou) AppColors.ImouOrange else AppColors.PrimaryBlue, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text("SN: ${cam.serialNo.ifBlank { "-" }}", fontSize = 12.5.sp, fontFamily = FontFamily.Monospace)
+                                if (cam.mac.isNotBlank()) {
+                                    Text("MAC: ${cam.mac}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = AppColors.TextSecondary)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Port: TCP ${cam.tcpPort} • HTTP ${cam.httpPort}", fontSize = 12.sp, color = AppColors.PrimaryBlue, modifier = Modifier.weight(1f))
+                                    IconButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString("${cam.ip} | SN: ${cam.serialNo} | MAC: ${cam.mac} | ${cam.brand}"))
+                                            copiedMsg = "Đã sao chép ${cam.ip}"
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, null, tint = AppColors.PrimaryBlue, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    copiedMsg?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D)) }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val txt = cams.joinToString("\n") {
+                                "${it.ip} | SN: ${it.serialNo} | MAC: ${it.mac} | TCP:${it.tcpPort}/HTTP:${it.httpPort} | ${it.brand}"
+                            }
+                            clipboard.setText(AnnotatedString("${record.tenKhachHang}\n$txt"))
+                            copiedMsg = "Đã sao chép toàn bộ danh sách!"
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp))
+                        Text(" Copy tất cả", fontSize = 12.sp)
+                    }
+                    if (isAdmin) {
+                        Button(onClick = onEdit, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Edit, null, modifier = Modifier.size(15.dp))
+                            Text(" Sửa", fontSize = 12.sp)
+                        }
+                    }
+                    TextButton(onClick = onDismiss) { Text("Đóng") }
                 }
             }
         }

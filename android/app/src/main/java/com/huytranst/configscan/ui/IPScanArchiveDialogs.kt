@@ -116,6 +116,7 @@ data class SavedIPScanRecord(
     val id: String = UUID.randomUUID().toString(),
     val customerName: String,
     val phone: String,
+    val address: String = "",
     val note: String,
     val subnetPrefix: String,
     val createdAtMs: Long,
@@ -195,6 +196,7 @@ object IPScanArchiveHelper {
                     id = o.optString("id"),
                     customerName = o.optString("customerName"),
                     phone = o.optString("phone"),
+                    address = o.optString("address"),
                     note = o.optString("note"),
                     subnetPrefix = o.optString("subnetPrefix"),
                     createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
@@ -231,6 +233,7 @@ object IPScanArchiveHelper {
                 put("id", r.id)
                 put("customerName", r.customerName)
                 put("phone", r.phone)
+                put("address", r.address)
                 put("note", r.note)
                 put("subnetPrefix", r.subnetPrefix)
                 put("createdAtMs", r.createdAtMs)
@@ -337,8 +340,9 @@ object IPScanArchiveHelper {
         val mapLink = if (latStr.isNotEmpty() && lngStr.isNotEmpty()) {
             "https://www.google.com/maps?q=$latStr,$lngStr"
         } else record.googleMapLink
-
-        val dataUrl = renderIPListSnapshotDataUrl(record)
+        val addrValue = record.address.trim().ifBlank {
+            "Quét IP LAN (${record.devices.size} cam) - ${record.subnetPrefix}.X"
+        }
 
         BaoHanhApiService.saveOrUpdateInstallation(
             isUpdate = false,
@@ -346,7 +350,7 @@ object IPScanArchiveHelper {
             userRole = "user",
             soSN = snKey,
             tenKhachHang = record.customerName,
-            diaChi = "Quét IP LAN (${record.devices.size} TB) - ${record.subnetPrefix}.X",
+            diaChi = addrValue,
             soDienThoai = record.phone.ifBlank { "IPSCAN" },
             congViec = workText,
             ngayLapDat = installDate,
@@ -356,7 +360,7 @@ object IPScanArchiveHelper {
             lng = lngStr,
             googleMapLink = mapLink,
             nguoiNhap = nguoiNhap,
-            imagesDataUrls = listOf(dataUrl)
+            imagesDataUrls = emptyList()
         )
 
         record.copy(
@@ -456,6 +460,7 @@ fun SaveIPScanDialog(
 
     var customerName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var syncToGoogle by remember { mutableStateOf(true) }
 
@@ -517,6 +522,13 @@ fun SaveIPScanDialog(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        label = { Text("Địa chỉ (tuỳ chọn)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = note,
                         onValueChange = { note = it },
                         label = { Text("Ghi chú (tuỳ chọn)") },
@@ -546,8 +558,8 @@ fun SaveIPScanDialog(
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Row(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Lưu lên Google (Sheets & Drive)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text("Lưu bảng danh sách, tọa độ GPS & ảnh giống Lắp đặt", fontSize = 11.sp, color = AppColors.TextSecondary)
+                                Text("Lưu lên Google Sheet", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text("Lưu camera có SN (Imou/Dahua) & GPS (không lưu ảnh để tiết kiệm Google)", fontSize = 11.sp, color = AppColors.TextSecondary)
                             }
                             Switch(
                                 checked = syncToGoogle,
@@ -557,7 +569,10 @@ fun SaveIPScanDialog(
                         }
                     }
 
-                    Text("Thiết bị sẽ lưu (${selectedKeys.size}/${items.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Camera có số SN (${selectedKeys.size}/${items.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (items.isEmpty()) {
+                        Text("Không có IP nào có số SN (Imou / Dahua) trong lần quét này.", fontSize = 12.5.sp, color = AppColors.TextSecondary)
+                    }
                     items.forEach { dev ->
                         val checked = selectedKeys.contains(dev.key)
                         Card(
@@ -596,6 +611,7 @@ fun SaveIPScanDialog(
                             var rec = SavedIPScanRecord(
                                 customerName = customerName.trim(),
                                 phone = phone.trim(),
+                                address = address.trim(),
                                 note = note.trim(),
                                 subnetPrefix = prefix,
                                 createdAtMs = System.currentTimeMillis(),
