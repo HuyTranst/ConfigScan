@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.SdStorage
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Videocam
@@ -396,6 +398,8 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
     var compareResult by remember { mutableStateOf<IPScanCompareResult?>(null) }
 
     var inspectedTarget by remember { mutableStateOf<Triple<String, ScannedDeviceKind, LANDevice?>?>(null) }
+    var showSaveArchiveDialog by remember { mutableStateOf(false) }
+    var showSearchArchiveDialog by remember { mutableStateOf(false) }
 
     fun filterOctets(occupied: Set<Int>, kinds: Map<Int, ScannedDeviceKind>): List<Int> {
         if (onlyCameras) {
@@ -608,6 +612,23 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
                                     Spacer(Modifier.width(4.dp))
                                     Text("Quét lại", fontSize = 11.sp)
                                 }
+
+                                if (liveOccupied.isNotEmpty() || scanHistory.isNotEmpty()) {
+                                    Button(
+                                        onClick = { showSaveArchiveDialog = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryBlue)
+                                    ) {
+                                        Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Lưu DS", fontSize = 11.sp)
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(onClick = { showSearchArchiveDialog = true }) {
+                                Icon(Icons.Default.Search, null, tint = AppColors.PrimaryBlue, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Tìm DS", fontSize = 11.sp, color = AppColors.PrimaryBlue)
                             }
                         }
                     }
@@ -746,6 +767,51 @@ fun ImouIpScannerScreen(vm: MainViewModel, onBack: () -> Unit) {
             kind = kind,
             initialDevice = dev,
             onDismiss = { inspectedTarget = null }
+        )
+    }
+
+    if (showSaveArchiveDialog) {
+        val lastSnap = scanHistory.lastOrNull()
+        val occ = lastSnap?.occupiedOctets ?: liveOccupied.toSet()
+        val kinds = lastSnap?.deviceKinds ?: liveKinds.toMap()
+        val devs = lastSnap?.discoveredDevices ?: liveDevices.toMap()
+        val itemsToSave = occ.sorted().map { oct ->
+            val d = devs[oct]
+            if (d != null) {
+                SavedIPScanDeviceItem(
+                    ip = d.ip,
+                    serialNo = d.serialNo,
+                    mac = d.mac,
+                    tcpPort = d.tcpPort,
+                    httpPort = d.httpPort,
+                    brand = d.brand.label,
+                    deviceName = d.displayName
+                )
+            } else {
+                val k = kinds[oct] ?: ScannedDeviceKind.OTHER
+                SavedIPScanDeviceItem(
+                    ip = "$prefix.$oct",
+                    serialNo = "",
+                    mac = "",
+                    tcpPort = 37777,
+                    httpPort = 80,
+                    brand = k.label,
+                    deviceName = k.label
+                )
+            }
+        }
+        SaveIPScanDialog(
+            vm = vm,
+            prefix = prefix,
+            items = itemsToSave,
+            onDismiss = { showSaveArchiveDialog = false }
+        )
+    }
+
+    if (showSearchArchiveDialog) {
+        SearchIPScanDialog(
+            vm = vm,
+            onDismiss = { showSearchArchiveDialog = false }
         )
     }
 }

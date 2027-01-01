@@ -243,4 +243,10 @@ class LocalStore(context: Context) {
         }
         prefs.edit().putString("debts_v1", arr.toString()).apply()
     }
+
+    fun loadSavedIPScansRaw(): String? = prefs.getString("saved_ip_scans_v1", null)
+
+    fun saveSavedIPScansRaw(json: String) {
+        prefs.edit().putString("saved_ip_scans_v1", json).apply()
+    }
 }

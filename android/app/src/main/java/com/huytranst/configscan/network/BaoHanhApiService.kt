@@ -139,8 +139,18 @@ object BaoHanhApiService {
         lat: String,
         lng: String,
         googleMapLink: String,
-        nguoiNhap: String
+        nguoiNhap: String,
+        imagesDataUrls: List<String> = emptyList()
     ): String = withContext(Dispatchers.IO) {
+        val imgArr = JSONArray()
+        imagesDataUrls.forEach { dataUrl ->
+            if (dataUrl.isNotBlank()) {
+                imgArr.put(JSONObject().apply {
+                    put("dataUrl", dataUrl)
+                    put("contentType", "image/jpeg")
+                })
+            }
+        }
         val payload = JSONObject().apply {
             put("so_sn", soSN.trim())
             put("ten_khach_hang", tenKhachHang.trim())
@@ -154,7 +164,7 @@ object BaoHanhApiService {
             put("lng", lng.trim())
             put("google_map_link", googleMapLink.trim())
             put("nguoi_nhap", nguoiNhap)
-            put("images", JSONArray())
+            put("images", imgArr)
             if (isUpdate) {
                 put("id", id)
                 put("user_role", userRole)

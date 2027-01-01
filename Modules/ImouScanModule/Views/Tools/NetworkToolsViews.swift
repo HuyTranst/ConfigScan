@@ -844,6 +844,8 @@ struct IPScanningResultView: View {
     @State private var scanHistory: [IPScanSnapshot] = []
     @State private var selectedSnapshotIDs: [UUID] = []
     @State private var compareResult: IPScanCompareResult?
+    @State private var showSaveArchiveSheet: Bool = false
+    @State private var showSearchArchiveSheet: Bool = false
 
     private var allOctets: [Int] { Array(startOctet...endOctet) }
     private var liveDisplayedOctets: [Int] {
@@ -1026,6 +1028,30 @@ struct IPScanningResultView: View {
                                             .padding(.vertical, 6)
                                             .background(Capsule().fill(occupiedColor))
                                     }
+
+                                    if !controller.occupiedOctets.isEmpty || !scanHistory.isEmpty {
+                                        Button {
+                                            showSaveArchiveSheet = true
+                                        } label: {
+                                            Label("Lưu DS", systemImage: "square.and.arrow.down")
+                                                .font(.system(size: 11.5, weight: .bold))
+                                                .foregroundColor(.white)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(Capsule().fill(ImouTheme.primaryBlue))
+                                        }
+                                    }
+                                }
+
+                                Button {
+                                    showSearchArchiveSheet = true
+                                } label: {
+                                    Label("Tìm DS", systemImage: "magnifyingglass")
+                                        .font(.system(size: 11.5, weight: .bold))
+                                        .foregroundColor(ImouTheme.primaryBlue)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(Capsule().fill(ImouTheme.primaryBlue.opacity(0.12)))
                                 }
                             }
                         }
@@ -1146,6 +1172,47 @@ struct IPScanningResultView: View {
                 kind: target.kind,
                 initialDevice: target.initialDevice
             )
+        }
+        .sheet(isPresented: $showSaveArchiveSheet) {
+            SaveIPScanSheet(
+                prefix: prefix,
+                items: buildSavedDeviceItems()
+            )
+        }
+        .sheet(isPresented: $showSearchArchiveSheet) {
+            SearchIPScanSheet()
+        }
+    }
+
+    private func buildSavedDeviceItems() -> [SavedIPScanDeviceItem] {
+        let occupied = scanHistory.last?.occupiedOctets ?? controller.occupiedOctets
+        let kinds = scanHistory.last?.deviceKinds ?? controller.deviceKinds
+        let devices = scanHistory.last?.discoveredDevices ?? controller.discoveredDevices
+
+        return occupied.sorted().map { oct in
+            let ip = "\(prefix).\(oct)"
+            if let dev = devices[oct] {
+                return SavedIPScanDeviceItem(
+                    ip: dev.ip,
+                    serialNo: dev.serialNo,
+                    mac: dev.mac,
+                    tcpPort: dev.tcpPort,
+                    httpPort: dev.httpPort,
+                    brand: dev.brand.rawValue,
+                    deviceName: dev.displayName
+                )
+            } else {
+                let kind = kinds[oct] ?? .other
+                return SavedIPScanDeviceItem(
+                    ip: ip,
+                    serialNo: "",
+                    mac: "",
+                    tcpPort: 37777,
+                    httpPort: 80,
+                    brand: kind.label,
+                    deviceName: kind.label
+                )
+            }
         }
     }
 
