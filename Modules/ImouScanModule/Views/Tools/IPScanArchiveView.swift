@@ -989,7 +989,7 @@ struct SavedIPScanDetailSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @StateObject private var archiveStore = IPScanArchiveStore.shared
+    @ObservedObject private var archiveStore = IPScanArchiveStore.shared
     @State private var toastMsg: String?
 
     var body: some View {

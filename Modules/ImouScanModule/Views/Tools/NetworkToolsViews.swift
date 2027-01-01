@@ -1209,8 +1209,8 @@ struct IPScanningResultView: View {
                     mac: "",
                     tcpPort: 37777,
                     httpPort: 80,
-                    brand: kind.label,
-                    deviceName: kind.label
+                    brand: kind.rawValue,
+                    deviceName: kind.rawValue
                 )
             }
         }
