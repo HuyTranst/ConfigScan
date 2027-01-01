@@ -221,7 +221,9 @@ final class BaoHanhApiService {
         lat: String,
         lng: String,
         googleMapLink: String,
-        nguoiNhap: String
+        nguoiNhap: String,
+        imagesPayload: [[String: Any]] = [],
+        imageSlotsChanged: Bool = false
     ) async throws -> String {
         guard let url = URL(string: apiUrl) else {
             throw NSError(domain: "BaoHanh", code: -1, userInfo: [NSLocalizedDescriptionKey: "Link Google Script không hợp lệ."])
@@ -239,11 +241,14 @@ final class BaoHanhApiService {
             "lng": lng.trimmingCharacters(in: .whitespacesAndNewlines),
             "google_map_link": googleMapLink.trimmingCharacters(in: .whitespacesAndNewlines),
             "nguoi_nhap": nguoiNhap,
-            "images": []
+            "images": imagesPayload
         ]
         if isUpdate {
             payload["id"] = id
             payload["user_role"] = userRole
+            if imageSlotsChanged {
+                payload["imageSlotsChanged"] = true
+            }
         }
 
         let bodyDict: [String: Any] = [
@@ -265,6 +270,34 @@ final class BaoHanhApiService {
             throw NSError(domain: "BaoHanh", code: -3, userInfo: [NSLocalizedDescriptionKey: msg])
         }
         return (json["message"] as? String) ?? "Đã lưu thông tin lắp đặt thành công!"
+    }
+
+    func deleteInstallation(id: String, userRole: String) async throws -> String {
+        guard let url = URL(string: apiUrl) else {
+            throw NSError(domain: "BaoHanh", code: -1, userInfo: [NSLocalizedDescriptionKey: "Link Google Script không hợp lệ."])
+        }
+        let bodyDict: [String: Any] = [
+            "action": "deleteInstallation",
+            "payload": [
+                "id": id,
+                "user_role": userRole
+            ]
+        ]
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: bodyDict)
+
+        let (data, _) = try await session.data(for: req)
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "BaoHanh", code: -2, userInfo: [NSLocalizedDescriptionKey: "Phản hồi xóa dữ liệu không hợp lệ."])
+        }
+        let ok = (json["ok"] as? Bool) ?? false
+        if !ok {
+            let msg = (json["message"] as? String) ?? "Không thể xóa dữ liệu."
+            throw NSError(domain: "BaoHanh", code: -3, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        return (json["message"] as? String) ?? "Đã xóa danh sách Quét IP!"
     }
 
     private func parseInstallations(data: Data) -> [InstallationRecord] {

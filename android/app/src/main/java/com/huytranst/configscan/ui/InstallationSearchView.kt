@@ -5,12 +5,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.Location
 import android.location.LocationManager
 import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.ByteArrayOutputStream
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +29,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,16 +41,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
@@ -115,6 +126,7 @@ fun InstallationSearchView(
 
     var detailRecord by remember { mutableStateOf<InstallationRecord?>(null) }
     var lightboxRequest by remember { mutableStateOf<Triple<String, List<String>, Int>?>(null) }
+    var pendingDeleteIPScanRecord by remember { mutableStateOf<InstallationRecord?>(null) }
 
     // Form Tạo mới / Sửa
     var editingId by remember { mutableStateOf("") }
@@ -132,6 +144,35 @@ fun InstallationSearchView(
     var isSaving by remember { mutableStateOf(false) }
     var formBanner by remember { mutableStateOf<String?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
+    val selectedNewBitmaps = remember { mutableStateListOf<Bitmap>() }
+    val existingImageUrls = remember { mutableStateListOf<String>() }
+    var imageSlotsChanged by remember { mutableStateOf(false) }
+
+    val snScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents?.trim() ?: return@rememberLauncherForActivityResult
+        soSN = extractInstallSNFromScan(raw)
+    }
+
+    val cameraImageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null && (existingImageUrls.size + selectedNewBitmaps.size) < 3) {
+            selectedNewBitmaps.add(bmp)
+            imageSlotsChanged = true
+        }
+    }
+
+    val galleryImagesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        for (uri in uris) {
+            if ((existingImageUrls.size + selectedNewBitmaps.size) >= 3) break
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            }.getOrNull()?.let { bmp ->
+                selectedNewBitmaps.add(bmp)
+                imageSlotsChanged = true
+            }
+        }
+    }
 
     @SuppressLint("MissingPermission")
     fun readCurrentLocation() {
@@ -190,6 +231,9 @@ fun InstallationSearchView(
         latText = ""
         lngText = ""
         mapLink = ""
+        selectedNewBitmaps.clear()
+        existingImageUrls.clear()
+        imageSlotsChanged = false
         formBanner = null
         formError = null
     }
@@ -207,6 +251,10 @@ fun InstallationSearchView(
         latText = rec.lat
         lngText = rec.lng
         mapLink = rec.googleMapLink
+        existingImageUrls.clear()
+        existingImageUrls.addAll(rec.imageLinks)
+        selectedNewBitmaps.clear()
+        imageSlotsChanged = false
         formBanner = null
         formError = null
         subMode = 1
@@ -345,7 +393,8 @@ fun InstallationSearchView(
                                 onEdit = { startEditing(rec) },
                                 onOpenMap = {
                                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(rec.googleMapLink))) }
-                                }
+                                },
+                                onDelete = { pendingDeleteIPScanRecord = rec }
                             )
                         } else {
                             val (valid, bhLabel) = rec.warrantyInfo()
@@ -423,7 +472,30 @@ fun InstallationSearchView(
                             if (editingId.isEmpty()) "Tạo mới khách hàng lắp đặt" else "Đang sửa bản ghi (Admin)",
                             fontWeight = FontWeight.Bold
                         )
-                        OutlinedTextField(value = soSN, onValueChange = { soSN = it }, label = { Text("Số SN thiết bị *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = soSN,
+                                onValueChange = { soSN = it },
+                                label = { Text("Số SN thiết bị *") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = {
+                                    val opts = ScanOptions().apply {
+                                        setPrompt("Quét mã QR / Barcode số SN thiết bị")
+                                        setBeepEnabled(true)
+                                        setOrientationLocked(false)
+                                    }
+                                    snScannerLauncher.launch(opts)
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.ImouOrange)
+                            ) {
+                                Icon(Icons.Default.QrCodeScanner, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Quét SN", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         OutlinedTextField(value = tenKhach, onValueChange = { tenKhach = it }, label = { Text("Tên khách hàng *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = diaChi, onValueChange = { diaChi = it }, label = { Text("Địa chỉ *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = soDienThoai, onValueChange = { soDienThoai = it }, label = { Text("Số điện thoại *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -458,6 +530,76 @@ fun InstallationSearchView(
                             Text("Tọa độ GPS: $latText, $lngText", fontSize = 11.5.sp, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold)
                         }
 
+                        val totalImages = existingImageUrls.size + selectedNewBitmaps.size
+                        Text("Hình ảnh lắp đặt (1–3 ảnh) ($totalImages/3)", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = totalImages < 3,
+                                onClick = { cameraImageLauncher.launch(null) },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryBlue)
+                            ) {
+                                Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Chụp ảnh", fontSize = 12.sp)
+                            }
+                            Button(
+                                enabled = totalImages < 3,
+                                onClick = { galleryImagesLauncher.launch("image/*") },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessGreen)
+                            ) {
+                                Icon(Icons.Default.Photo, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Chọn ảnh", fontSize = 12.sp)
+                            }
+                        }
+
+                        if (existingImageUrls.isNotEmpty() || selectedNewBitmaps.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                existingImageUrls.forEachIndexed { idx, url ->
+                                    Box(modifier = Modifier.size(80.dp)) {
+                                        DriveAsyncThumbnailView(url = url, index = idx + 1) {}
+                                        IconButton(
+                                            onClick = {
+                                                existingImageUrls.removeAt(idx)
+                                                imageSlotsChanged = true
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(22.dp)
+                                                .background(Color.White, CircleShape)
+                                        ) {
+                                            Icon(Icons.Default.Close, null, tint = AppColors.DangerRed, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                                selectedNewBitmaps.forEachIndexed { idx, bmp ->
+                                    Box(modifier = Modifier.size(80.dp)) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                selectedNewBitmaps.removeAt(idx)
+                                                imageSlotsChanged = true
+                                            },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(22.dp)
+                                                .background(Color.White, CircleShape)
+                                        ) {
+                                            Icon(Icons.Default.Close, null, tint = AppColors.DangerRed, modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         formBanner?.let { Text(it, color = Color(0xFF15803D), fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
                         formError?.let { Text(it, color = AppColors.DangerRed, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
 
@@ -470,6 +612,7 @@ fun InstallationSearchView(
                                     formBanner = null
                                     formError = null
                                     try {
+                                        val encodedImages = selectedNewBitmaps.take(3).map { encodeInstallBitmapDataUrl(it) }
                                         val msg = BaoHanhApiService.saveOrUpdateInstallation(
                                             isUpdate = editingId.isNotEmpty(),
                                             id = editingId,
@@ -485,7 +628,10 @@ fun InstallationSearchView(
                                             lat = latText,
                                             lng = lngText,
                                             googleMapLink = mapLink,
-                                            nguoiNhap = vm.baoHanhUser?.tenNhanVien ?: vm.baoHanhUser?.username ?: "Nhân viên"
+                                            nguoiNhap = vm.baoHanhUser?.tenNhanVien ?: vm.baoHanhUser?.username ?: "Nhân viên",
+                                            imagesDataUrls = encodedImages,
+                                            existingImageUrls = existingImageUrls.toList(),
+                                            imageSlotsChanged = imageSlotsChanged || selectedNewBitmaps.isNotEmpty()
                                         )
                                         resetForm()
                                         formBanner = msg
@@ -550,6 +696,42 @@ fun InstallationSearchView(
             urls = urls,
             startIndex = startIdx,
             onDismiss = { lightboxRequest = null }
+        )
+    }
+
+    pendingDeleteIPScanRecord?.let { rec ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteIPScanRecord = null },
+            title = { Text("Xóa danh sách Quét IP?", fontWeight = FontWeight.Bold) },
+            text = { Text("Bạn có chắc muốn xóa bản ghi Quét IP của khách hàng \"${rec.tenKhachHang}\"?") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.DangerRed),
+                    onClick = {
+                        pendingDeleteIPScanRecord = null
+                        scope.launch {
+                            try {
+                                BaoHanhApiService.deleteInstallation(
+                                    id = rec.id,
+                                    userRole = vm.baoHanhUser?.role ?: "user"
+                                )
+                                records.removeAll { it.id == rec.id }
+                            } catch (e: Exception) {
+                                val msg = e.message ?: "Không thể xóa."
+                                if (msg.contains("Action khong hop le")) {
+                                    records.removeAll { it.id == rec.id }
+                                    listError = "Đã xóa trên ứng dụng. Hãy cập nhật code.gs trên Google Apps Script để xóa trực tiếp trên Google Sheet."
+                                } else {
+                                    listError = "Lỗi xóa: $msg"
+                                }
+                            }
+                        }
+                    }
+                ) { Text("Xóa") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteIPScanRecord = null }) { Text("Hủy") }
+            }
         )
     }
 }
@@ -821,6 +1003,36 @@ private fun DriveImageLightboxDialog(
 
 // MARK: - Phân biệt & Chi tiết Danh sách Quét IP
 
+private fun extractInstallSNFromScan(raw: String): String {
+    val trimmed = raw.trim()
+    runCatching {
+        val obj = org.json.JSONObject(trimmed)
+        val sn = obj.optString("SN").ifBlank { obj.optString("sn") }
+        if (sn.isNotBlank()) return sn.trim().uppercase(Locale.US)
+    }
+    for (sep in listOf("SN:", "SN=", "sn:", "sn=")) {
+        val idx = trimmed.indexOf(sep)
+        if (idx >= 0) {
+            val tail = trimmed.substring(idx + sep.length)
+            val token = tail.split(',', ';', '&', ' ', '\n', '\r', '\t', '"', '}').firstOrNull().orEmpty()
+            if (token.isNotBlank()) return token.uppercase(Locale.US)
+        }
+    }
+    return trimmed.uppercase(Locale.US)
+}
+
+private fun encodeInstallBitmapDataUrl(bmp: Bitmap): String {
+    val maxSide = 1280
+    val ratio = minOf(1.0f, maxSide.toFloat() / maxOf(bmp.width, bmp.height).toFloat())
+    val target = if (ratio < 1.0f) {
+        Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
+    } else bmp
+    val out = ByteArrayOutputStream()
+    target.compress(Bitmap.CompressFormat.JPEG, 78, out)
+    val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    return "data:image/jpeg;base64,$b64"
+}
+
 private data class IPScanParsedCamera(
     val ip: String,
     val serialNo: String,
@@ -881,7 +1093,8 @@ private fun IPScanInstallationCard(
     isAdmin: Boolean,
     onTap: () -> Unit,
     onEdit: () -> Unit,
-    onOpenMap: () -> Unit
+    onOpenMap: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val cams = remember(record.id, record.congViec) { record.parsedIPScanCameras() }
     val imouCount = cams.count { it.isImou }
@@ -976,22 +1189,38 @@ private fun IPScanInstallationCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isAdmin) {
-                    OutlinedButton(onClick = onEdit) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
                         Icon(Icons.Default.Edit, null, modifier = Modifier.size(14.dp))
-                        Text(" Sửa", fontSize = 11.5.sp)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sửa", fontSize = 11.5.sp)
                     }
                 }
                 if (record.googleMapLink.isNotBlank()) {
-                    Button(onClick = onOpenMap) {
-                        Icon(Icons.Default.Map, null, modifier = Modifier.size(14.dp))
-                        Text(" Bản đồ", fontSize = 11.5.sp)
+                    Button(
+                        onClick = onOpenMap,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Map, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Bản đồ", fontSize = 11.5.sp)
                     }
                 }
+                OutlinedButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Delete, null, tint = AppColors.DangerRed, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Xóa", fontSize = 11.5.sp, color = AppColors.DangerRed)
+                }
                 Spacer(Modifier.weight(1f))
-                Text("Xem chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
+                Text("Chi tiết →", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryBlue)
             }
         }
     }

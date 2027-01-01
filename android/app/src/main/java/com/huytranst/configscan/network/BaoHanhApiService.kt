@@ -140,9 +140,18 @@ object BaoHanhApiService {
         lng: String,
         googleMapLink: String,
         nguoiNhap: String,
-        imagesDataUrls: List<String> = emptyList()
+        imagesDataUrls: List<String> = emptyList(),
+        existingImageUrls: List<String> = emptyList(),
+        imageSlotsChanged: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         val imgArr = JSONArray()
+        existingImageUrls.forEach { url ->
+            if (url.isNotBlank()) {
+                imgArr.put(JSONObject().apply {
+                    put("existingUrl", url)
+                })
+            }
+        }
         imagesDataUrls.forEach { dataUrl ->
             if (dataUrl.isNotBlank()) {
                 imgArr.put(JSONObject().apply {
@@ -168,6 +177,9 @@ object BaoHanhApiService {
             if (isUpdate) {
                 put("id", id)
                 put("user_role", userRole)
+                if (imageSlotsChanged) {
+                    put("imageSlotsChanged", true)
+                }
             }
         }
         val body = JSONObject().apply {
@@ -189,6 +201,31 @@ object BaoHanhApiService {
             throw IllegalStateException(json.optString("message", "Không thể lưu dữ liệu lắp đặt."))
         }
         json.optString("message", "Đã lưu thông tin lắp đặt thành công!")
+    }
+
+    suspend fun deleteInstallation(id: String, userRole: String): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().apply {
+            put("action", "deleteInstallation")
+            put("payload", JSONObject().apply {
+                put("id", id)
+                put("user_role", userRole)
+            })
+        }
+        val conn = (URL(DEFAULT_API_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20000
+            readTimeout = 25000
+            doOutput = true
+            instanceFollowRedirects = true
+            setRequestProperty("Content-Type", "text/plain;charset=utf-8")
+        }
+        conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val text = conn.inputStream.bufferedReader().readText()
+        val json = JSONObject(text)
+        if (!json.optBoolean("ok", false)) {
+            throw IllegalStateException(json.optString("message", "Không thể xóa dữ liệu."))
+        }
+        json.optString("message", "Đã xóa danh sách Quét IP!")
     }
 
     private fun parseRows(text: String): List<InstallationRecord> {

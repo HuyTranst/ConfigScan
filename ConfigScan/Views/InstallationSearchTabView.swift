@@ -1,5 +1,7 @@
 import SwiftUI
 import CoreLocation
+import AVFoundation
+import PhotosUI
 
 private enum InstallSubMode: String, CaseIterable, Identifiable {
     case search = "Tìm kiếm"
@@ -90,6 +92,9 @@ struct InstallationSearchTabView: View {
 
     @State private var detailRecord: InstallationRecord?
     @State private var lightboxRequest: DriveImageLightboxRequest?
+    @State private var pendingDeleteIPScanRecord: InstallationRecord?
+    @State private var isDeletingIPScan: Bool = false
+    @State private var deleteStatusBanner: String?
 
     // Form Tạo / Sửa lắp đặt
     @State private var editingId: String = ""
@@ -108,6 +113,12 @@ struct InstallationSearchTabView: View {
     @State private var isSaving: Bool = false
     @State private var formBanner: String?
     @State private var formError: String?
+    @State private var showSNScanner: Bool = false
+    @State private var showCameraPicker: Bool = false
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var selectedNewImages: [UIImage] = []
+    @State private var existingImageUrls: [String] = []
+    @State private var imageSlotsChanged: Bool = false
 
     private var filteredRecords: [InstallationRecord] {
         records.filter { rec in
@@ -180,6 +191,54 @@ struct InstallationSearchTabView: View {
         }
         .fullScreenCover(item: $lightboxRequest) { req in
             DriveImageLightboxSheet(request: req)
+        }
+        .sheet(isPresented: $showSNScanner) {
+            InstallationSNScannerSheet { scanned in
+                soSN = extractSNFromScannedText(scanned)
+                showSNScanner = false
+            }
+        }
+        .sheet(isPresented: $showCameraPicker) {
+            InstallationCameraPicker { image in
+                if let img = image, (existingImageUrls.count + selectedNewImages.count) < 3 {
+                    selectedNewImages.append(img)
+                    imageSlotsChanged = true
+                }
+            }
+        }
+        .alert("Xóa danh sách Quét IP?", isPresented: Binding(
+            get: { pendingDeleteIPScanRecord != nil },
+            set: { if !$0 { pendingDeleteIPScanRecord = nil } }
+        )) {
+            Button("Hủy", role: .cancel) { pendingDeleteIPScanRecord = nil }
+            Button("Xóa", role: .destructive) {
+                if let rec = pendingDeleteIPScanRecord {
+                    pendingDeleteIPScanRecord = nil
+                    deleteIPScanRecord(rec)
+                }
+            }
+        } message: {
+            Text("Bạn có chắc muốn xóa bản ghi Quét IP của khách hàng \"\(pendingDeleteIPScanRecord?.tenKhachHang ?? "")\"?")
+        }
+        .onChange(of: selectedPhotoItems) { newItems in
+            guard !newItems.isEmpty else { return }
+            Task {
+                for item in newItems {
+                    if (existingImageUrls.count + selectedNewImages.count) >= 3 { break }
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let img = UIImage(data: data) {
+                        await MainActor.run {
+                            if (existingImageUrls.count + selectedNewImages.count) < 3 {
+                                selectedNewImages.append(img)
+                                imageSlotsChanged = true
+                            }
+                        }
+                    }
+                }
+                await MainActor.run {
+                    selectedPhotoItems = []
+                }
+            }
         }
     }
 
@@ -376,8 +435,11 @@ struct InstallationSearchTabView: View {
 
                     if !rec.googleMapLink.isEmpty, let url = URL(string: rec.googleMapLink) {
                         Link(destination: url) {
-                            Label("Bản đồ", systemImage: "map.fill")
-                                .font(.caption.bold())
+                            HStack(spacing: 4) {
+                                Image(systemName: "map.fill")
+                                Text("Bản đồ")
+                            }
+                            .font(.caption.bold())
                         }
                         .buttonStyle(.bordered)
                     }
@@ -492,26 +554,45 @@ struct InstallationSearchTabView: View {
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 if authStore.currentUser?.isAdmin == true {
                     Button {
                         startEditing(rec)
                     } label: {
-                        Label("Sửa", systemImage: "pencil")
-                            .font(.caption.bold())
+                        HStack(spacing: 4) {
+                            Image(systemName: "pencil")
+                            Text("Sửa")
+                        }
+                        .font(.caption.bold())
                     }
                     .buttonStyle(.bordered)
                 }
 
                 if !rec.googleMapLink.isEmpty, let url = URL(string: rec.googleMapLink) {
                     Link(destination: url) {
-                        Label("Bản đồ", systemImage: "map.fill")
-                            .font(.caption.bold())
+                        HStack(spacing: 4) {
+                            Image(systemName: "map.fill")
+                            Text("Bản đồ")
+                        }
+                        .font(.caption.bold())
                     }
                     .buttonStyle(.borderedProminent)
                 }
+
+                Button(role: .destructive) {
+                    pendingDeleteIPScanRecord = rec
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash.fill")
+                        Text("Xóa")
+                    }
+                    .font(.caption.bold())
+                }
+                .buttonStyle(.bordered)
+                .tint(.red)
+
                 Spacer()
-                Text("Chạm xem chi tiết →")
+                Text("Xem chi tiết →")
                     .font(.caption2.bold())
                     .foregroundColor(.blue)
             }
@@ -524,9 +605,26 @@ struct InstallationSearchTabView: View {
     private var installFormBody: some View {
         Form {
             Section(editingId.isEmpty ? "Tạo mới khách hàng lắp đặt" : "Đang sửa bản ghi (Admin)") {
-                TextField("Số SN thiết bị *", text: $soSN)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
+                HStack(spacing: 8) {
+                    TextField("Số SN thiết bị *", text: $soSN)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    Button {
+                        showSNScanner = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "qrcode.viewfinder")
+                            Text("Quét SN")
+                                .font(.caption.bold())
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color(red: 241/255, green: 130/255, blue: 46/255))
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                }
                 TextField("Tên khách hàng *", text: $tenKhachHang)
                 TextField("Địa chỉ *", text: $diaChi)
                 TextField("Số điện thoại *", text: $soDienThoai)
@@ -592,6 +690,88 @@ struct InstallationSearchTabView: View {
                         Text("Tọa độ GPS: \(latText), \(lngText)")
                             .font(.caption2)
                             .foregroundColor(.green)
+                    }
+                }
+            }
+
+            Section("Hình ảnh lắp đặt (1–3 ảnh)") {
+                let totalCount = existingImageUrls.count + selectedNewImages.count
+                HStack(spacing: 10) {
+                    Button {
+                        showCameraPicker = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "camera.fill")
+                            Text("Chụp ảnh")
+                        }
+                        .font(.caption.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(totalCount >= 3 ? Color.gray : Color.blue)
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(totalCount >= 3)
+
+                    PhotosPicker(
+                        selection: $selectedPhotoItems,
+                        maxSelectionCount: max(1, 3 - totalCount),
+                        matching: .images
+                    ) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "photo.on.rectangle")
+                            Text("Chọn ảnh (\(totalCount)/3)")
+                        }
+                        .font(.caption.bold())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(totalCount >= 3 ? Color.gray : Color(red: 19/255, green: 198/255, blue: 154/255))
+                        .cornerRadius(8)
+                    }
+                    .disabled(totalCount >= 3)
+                }
+
+                if !existingImageUrls.isEmpty || !selectedNewImages.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(existingImageUrls.enumerated()), id: \.offset) { idx, link in
+                                ZStack(alignment: .topTrailing) {
+                                    DriveAsyncThumbnail(urlString: link, index: idx + 1)
+                                    Button {
+                                        existingImageUrls.remove(at: idx)
+                                        imageSlotsChanged = true
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(.red)
+                                            .background(Circle().fill(Color.white))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 4, y: -4)
+                                }
+                            }
+                            ForEach(Array(selectedNewImages.enumerated()), id: \.offset) { idx, img in
+                                ZStack(alignment: .topTrailing) {
+                                    Image(uiImage: img)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 82, height: 82)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    Button {
+                                        selectedNewImages.remove(at: idx)
+                                        imageSlotsChanged = true
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(.red)
+                                            .background(Circle().fill(Color.white))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .offset(x: 4, y: -4)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -709,6 +889,9 @@ struct InstallationSearchTabView: View {
         if let d = f.date(from: rec.ngayLapDat) {
             ngayLapDat = d
         }
+        existingImageUrls = rec.imageLinks
+        selectedNewImages = []
+        imageSlotsChanged = false
         formBanner = nil
         formError = nil
         subMode = .form
@@ -726,6 +909,80 @@ struct InstallationSearchTabView: View {
         latText = ""
         lngText = ""
         googleMapLink = ""
+        existingImageUrls = []
+        selectedNewImages = []
+        selectedPhotoItems = []
+        imageSlotsChanged = false
+    }
+
+    private func deleteIPScanRecord(_ rec: InstallationRecord) {
+        guard rec.isIPScanRecord else { return }
+        let role = authStore.currentUser?.role ?? "user"
+        isDeletingIPScan = true
+        Task {
+            do {
+                _ = try await BaoHanhApiService.shared.deleteInstallation(id: rec.id, userRole: role)
+                await MainActor.run {
+                    records.removeAll { $0.id == rec.id }
+                    isDeletingIPScan = false
+                }
+            } catch {
+                await MainActor.run {
+                    let msg = error.localizedDescription
+                    if msg.contains("Action khong hop le") {
+                        records.removeAll { $0.id == rec.id }
+                        listError = "Đã xóa trên ứng dụng. Hãy cập nhật code.gs trên Google Apps Script để xóa trực tiếp trên Google Sheet."
+                    } else {
+                        listError = "Lỗi xóa: \(msg)"
+                    }
+                    isDeletingIPScan = false
+                }
+            }
+        }
+    }
+
+    private func encodeImagesPayload() -> [[String: Any]] {
+        var out: [[String: Any]] = existingImageUrls.map { ["existingUrl": $0] }
+        for img in selectedNewImages {
+            if let dataUrl = encodeResizedJpegDataUrl(img) {
+                out.append([
+                    "dataUrl": dataUrl,
+                    "contentType": "image/jpeg"
+                ])
+            }
+        }
+        return Array(out.prefix(3))
+    }
+
+    private func encodeResizedJpegDataUrl(_ image: UIImage) -> String? {
+        let maxSide: CGFloat = 1280
+        let size = image.size
+        let scale = min(1.0, maxSide / max(size.width, size.height))
+        let targetSize = CGSize(width: size.width * scale, height: size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
+        }
+        guard let data = resized.jpegData(compressionQuality: 0.78) else { return nil }
+        return "data:image/jpeg;base64,\(data.base64EncodedString())"
+    }
+
+    private func extractSNFromScannedText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let sn = (obj["SN"] as? String) ?? (obj["sn"] as? String), !sn.isEmpty {
+                return sn.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            }
+        }
+        for sep in ["SN:", "SN=", "sn:", "sn="] {
+            if let r = trimmed.range(of: sep) {
+                let tail = String(trimmed[r.upperBound...])
+                let token = tail.components(separatedBy: CharacterSet(charactersIn: ",;& \n\r\t\"}")).first ?? ""
+                if !token.isEmpty { return token.uppercased() }
+            }
+        }
+        return trimmed.uppercased()
     }
 
     private func submitInstall() {
@@ -739,6 +996,8 @@ struct InstallationSearchTabView: View {
         let nv = authStore.currentUser?.tenNhanVien ?? authStore.currentUser?.username ?? "Nhân viên"
         let role = authStore.currentUser?.role ?? "user"
         let isUpd = !editingId.isEmpty
+        let imgsPayload = encodeImagesPayload()
+        let imgChanged = imageSlotsChanged || !selectedNewImages.isEmpty
 
         Task {
             do {
@@ -757,7 +1016,9 @@ struct InstallationSearchTabView: View {
                     lat: latText,
                     lng: lngText,
                     googleMapLink: googleMapLink,
-                    nguoiNhap: nv
+                    nguoiNhap: nv,
+                    imagesPayload: imgsPayload,
+                    imageSlotsChanged: imgChanged
                 )
                 await MainActor.run {
                     formBanner = msg
@@ -1361,6 +1622,139 @@ private struct IPScanInstallationDetailSheet: View {
                 .fontWeight(.medium)
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
+        }
+    }
+}
+
+// MARK: - Camera Quét SN (QR / Barcode) & Chụp Ảnh Lắp Đặt
+
+private struct InstallationSNScannerSheet: UIViewControllerRepresentable {
+    var onScanned: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIViewController(context: Context) -> ScannerVC {
+        let vc = ScannerVC()
+        vc.onCode = { code in
+            onScanned(code)
+            dismiss()
+        }
+        vc.onCancel = { dismiss() }
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: ScannerVC, context: Context) {}
+
+    final class Coordinator: NSObject {
+        let parent: InstallationSNScannerSheet
+        init(parent: InstallationSNScannerSheet) { self.parent = parent }
+    }
+
+    final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var onCode: ((String) -> Void)?
+        var onCancel: (() -> Void)?
+        private let session = AVCaptureSession()
+        private var previewLayer: AVCaptureVideoPreviewLayer?
+        private var didEmit = false
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .black
+
+            if let device = AVCaptureDevice.default(for: .video),
+               let input = try? AVCaptureDeviceInput(device: device),
+               session.canAddInput(input) {
+                session.addInput(input)
+                let output = AVCaptureMetadataOutput()
+                if session.canAddOutput(output) {
+                    session.addOutput(output)
+                    output.setMetadataObjectsDelegate(self, queue: .main)
+                    output.metadataObjectTypes = [.qr, .code128, .code39, .ean13, .ean8, .dataMatrix]
+                }
+                let preview = AVCaptureVideoPreviewLayer(session: session)
+                preview.videoGravity = .resizeAspectFill
+                preview.frame = view.bounds
+                view.layer.addSublayer(preview)
+                previewLayer = preview
+
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    self?.session.startRunning()
+                }
+            }
+
+            let cancelBtn = UIButton(type: .system)
+            cancelBtn.setTitle("Đóng", for: .normal)
+            cancelBtn.tintColor = .white
+            cancelBtn.backgroundColor = UIColor.black.withAlphaComponent(0.6)
+            cancelBtn.layer.cornerRadius = 10
+            cancelBtn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+            cancelBtn.translatesAutoresizingMaskIntoConstraints = false
+            cancelBtn.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+            view.addSubview(cancelBtn)
+            NSLayoutConstraint.activate([
+                cancelBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+                cancelBtn.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16)
+            ])
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            previewLayer?.frame = view.bounds
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            if session.isRunning {
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    self?.session.stopRunning()
+                }
+            }
+        }
+
+        @objc private func closeTapped() {
+            onCancel?()
+        }
+
+        func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
+            guard !didEmit,
+                  let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+                  let val = obj.stringValue, !val.isEmpty else { return }
+            didEmit = true
+            session.stopRunning()
+            onCode?(val)
+        }
+    }
+}
+
+private struct InstallationCameraPicker: UIViewControllerRepresentable {
+    var onPicked: (UIImage?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: InstallationCameraPicker
+        init(_ parent: InstallationCameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            let img = info[.originalImage] as? UIImage
+            parent.onPicked(img)
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.onPicked(nil)
+            parent.dismiss()
         }
     }
 }
