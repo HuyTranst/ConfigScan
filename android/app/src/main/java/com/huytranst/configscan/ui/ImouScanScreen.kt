@@ -111,12 +111,18 @@ private enum class ImouHostOp { MODIFY_IP, CHANGE_PORT, WARRANTY }
 @Composable
 fun ImouScanScreen(vm: MainViewModel) {
     var showIpScanner by remember { mutableStateOf(false) }
+    var showQrExport by remember { mutableStateOf(false) }
     var passwordPromptDevice by remember { mutableStateOf<LANDevice?>(null) }
     var warrantySnTarget by remember { mutableStateOf<String?>(null) }
     var detailDevice by remember { mutableStateOf<Pair<LANDevice, String>?>(null) }
 
     if (showIpScanner) {
         ImouIpScannerScreen(vm = vm, onBack = { showIpScanner = false })
+        return
+    }
+
+    if (showQrExport) {
+        QRExportScreen(vm = vm, onBack = { showQrExport = false })
         return
     }
 
@@ -161,19 +167,30 @@ fun ImouScanScreen(vm: MainViewModel) {
             ) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column {
                                 Text("Thiết bị trong mạng LAN (${vm.devices.size})", fontWeight = FontWeight.Bold)
                                 Text("Chạm vào thiết bị để nhập mật khẩu hoặc Check BH không cần đăng nhập.", fontSize = 12.sp, color = AppColors.TextSecondary)
                             }
-                            Button(
-                                onClick = { showIpScanner = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = AppColors.ImouOrange)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Quét IP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Button(
+                                    onClick = { showIpScanner = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.RouterPurple)
+                                ) {
+                                    Text("Quét IP", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = { showQrExport = true },
+                                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.ImouOrange)
+                                ) {
+                                    Text("QR Export", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(onClick = { warrantySnTarget = "" }) {
+                                    Text("Check BH", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }

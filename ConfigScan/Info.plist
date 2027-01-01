@@ -35,6 +35,10 @@
 	<string>ConfigScan cần quyền lưu hình ảnh Hóa Đơn / Phiếu Thu vào Thư viện Ảnh của bạn.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>ConfigScan cần quyền vị trí (GPS) để Check-in tọa độ lắp đặt lên Google Maps.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>ConfigScan cần quyền Camera để quét mã QR thiết bị Imou / Dahua / KBVision.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>ConfigScan cần quyền đọc ảnh từ Thư viện Ảnh để giải mã QR thiết bị.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_dhip._udp</string>

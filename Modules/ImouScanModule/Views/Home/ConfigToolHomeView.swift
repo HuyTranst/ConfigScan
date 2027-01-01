@@ -13,6 +13,7 @@ enum ActiveRoute: Identifiable, Hashable {
     case selectDevices(DeviceOperationType)
     case deviceDetail(LANDevice, String)
     case ipScanner
+    case qrExport
     case capacityCalculator
     case subnetCalculator
     case pingTool
@@ -24,6 +25,7 @@ enum ActiveRoute: Identifiable, Hashable {
         case .selectDevices(let op): return "select_\(op.rawValue)"
         case .deviceDetail(let dev, _): return "detail_\(dev.id)"
         case .ipScanner: return "ipScanner"
+        case .qrExport: return "qrExport"
         case .capacityCalculator: return "capacity"
         case .subnetCalculator: return "subnet"
         case .pingTool: return "ping"
@@ -65,41 +67,51 @@ struct ConfigToolHomeView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 10)
 
-                        // Hàng 1: 4 nút chính cố định
-                        HStack(alignment: .top, spacing: 8) {
-                            primaryToolButton(
-                                title: "Khởi tạo",
-                                systemIcon: "power.circle.fill",
-                                color: Color(hex: 0x2D68FF)
-                            ) {
-                                handleOperationTap(.initialize)
-                            }
+                        // Hàng 1: Dãy nút chính vuốt ngang (kèm QR Export kế Quét IP)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 8) {
+                                primaryToolButton(
+                                    title: "Khởi tạo",
+                                    systemIcon: "power.circle.fill",
+                                    color: Color(hex: 0x2D68FF)
+                                ) {
+                                    handleOperationTap(.initialize)
+                                }
 
-                            primaryToolButton(
-                                title: "Sửa đổi IP",
-                                systemIcon: "network",
-                                color: Color(hex: 0x10B981)
-                            ) {
-                                handleOperationTap(.modifyIP)
-                            }
+                                primaryToolButton(
+                                    title: "Sửa đổi IP",
+                                    systemIcon: "network",
+                                    color: Color(hex: 0x10B981)
+                                ) {
+                                    handleOperationTap(.modifyIP)
+                                }
 
-                            primaryToolButton(
-                                title: "Thay đổi mật khẩu",
-                                systemIcon: "lock.rotation",
-                                color: Color(hex: 0xF59E0B)
-                            ) {
-                                handleOperationTap(.modifyPassword)
-                            }
+                                primaryToolButton(
+                                    title: "Thay đổi mật khẩu",
+                                    systemIcon: "lock.rotation",
+                                    color: Color(hex: 0xF59E0B)
+                                ) {
+                                    handleOperationTap(.modifyPassword)
+                                }
 
-                            primaryToolButton(
-                                title: "Quét IP",
-                                systemIcon: "dot.radiowaves.left.and.right",
-                                color: Color(hex: 0x8B5CF6)
-                            ) {
-                                activeRoute = .ipScanner
+                                primaryToolButton(
+                                    title: "Quét IP",
+                                    systemIcon: "dot.radiowaves.left.and.right",
+                                    color: Color(hex: 0x8B5CF6)
+                                ) {
+                                    activeRoute = .ipScanner
+                                }
+
+                                primaryToolButton(
+                                    title: "QR Export",
+                                    systemIcon: "qrcode.viewfinder",
+                                    color: ImouTheme.imouOrange
+                                ) {
+                                    activeRoute = .qrExport
+                                }
                             }
+                            .padding(.horizontal, 12)
                         }
-                        .padding(.horizontal, 12)
                         .padding(.top, 18)
                         .padding(.bottom, 16)
 
@@ -341,7 +353,7 @@ struct ConfigToolHomeView: View {
                 }
                 .padding(.top, 8)
             }
-            .frame(maxWidth: .infinity)
+            .frame(width: 82)
         }
         .background(ImouTheme.c54Background)
     }
@@ -365,7 +377,7 @@ struct ConfigToolHomeView: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity)
+            .frame(width: 82)
         }
         .buttonStyle(.plain)
     }
@@ -439,6 +451,8 @@ struct ConfigToolHomeView: View {
             }
         case .ipScanner:
             IPScannerView()
+        case .qrExport:
+            QRExportDeviceManagerView()
         case .capacityCalculator:
             CapacityCalculatorView()
         case .subnetCalculator:
